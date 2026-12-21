@@ -1,11 +1,12 @@
 name: Validate and deploy Vedzora
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
       publish:
-        description: Deploy to the configured Cloudflare production project
+        description: Deploy to the configured Cloudflare production Worker
         type: boolean
         default: false
 permissions:
@@ -14,7 +15,24 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Check out the event commit
+        env:
+          SOURCE_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          [[ "$SOURCE_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || exit 1
+          case "$SOURCE_SHA" in
+            (*[!0-9a-f]*) exit 1 ;;
+          esac
+          case "${#SOURCE_SHA}" in
+            (40) format=sha1 ;;
+            (64) format=sha256 ;;
+            (*) exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git fetch --no-tags --depth=1 "https://github.com/$SOURCE_REPOSITORY.git" "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -22,24 +40,25 @@ jobs:
       - run: node --test admin/worker.test.mjs
       - run: node build.mjs && python3 check.py
       - name: Build production bundle
-        env:
-          VEDZORA_SNAPSHOT_URL: ${{ vars.VEDZORA_SNAPSHOT_URL }}
-          VEDZORA_API_ORIGIN: ${{ vars.VEDZORA_API_ORIGIN }}
-          VEDZORA_TURNSTILE_SITE_KEY: ${{ vars.VEDZORA_TURNSTILE_SITE_KEY }}
         run: |
-          if [ -n "$VEDZORA_SNAPSHOT_URL" ]; then
-            node snapshot.mjs
-            export VEDZORA_CONTENT_FILE="$RUNNER_TEMP/vedzora-content.json"
-          fi
           node build.mjs --production
           python3 check.py
+          test -s dist/_headers
+          test -s dist/sitemap.xml
+          test ! -e dist/admin
+          test ! -e dist/api
       - uses: actions/upload-artifact@v4
         with:
           name: vedzora-production
-          path: dist/
+          path: |
+            dist/
+            wrangler.toml
           if-no-files-found: error
   deploy:
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      vars.VEDZORA_AUTO_DEPLOY == 'true' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: check
     environment: production
     runs-on: ubuntu-latest
@@ -50,9 +69,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: vedzora-production
-          path: dist/
-      - uses: cloudflare/wrangler-action@v3
+      - name: Deploy static Worker
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main
+          command: deploy --config wrangler.toml

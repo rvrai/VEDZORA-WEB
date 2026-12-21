@@ -1,0 +1,14 @@
+# Vedzora production launch
+
+This workflow deploys the already-validated site bundle to a single **Cloudflare Worker** with static assets. No Pages project, manual file upload, Cloudflare GitHub app, paid add-on, or D1 binding is needed for the public launch.
+
+1. In Cloudflare, use the **Workers Free** plan. The first successful deploy creates or updates `vedzora-web` in the owner’s account. Check that the name is available or already belongs to Vedzora before the first run.
+2. In GitHub, create the `production` environment; restrict it to `main` if available. Add environment secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`. Scope the token to the hosting account and **Workers Scripts: Edit** for the static deploy. Do not put tokens in code, chat or shell history. No DNS permission is needed for this job because it does not attach routes.
+3. Set the **repository-level Actions variable** `VEDZORA_AUTO_DEPLOY` to `true` only after validating the account, credentials and Worker name. The owner's next merge to `main` builds, validates and deploys. If the merge happened before the switch was enabled, run **Validate and deploy Vedzora** manually on `main` with **publish** selected. Pull request checks never deploy.
+4. Verify the Worker at its assigned `workers.dev` URL before touching public DNS: check HTTPS, the home page, one nested service route, canonical metadata, robots/sitemap, security headers, a real 404 and the enquiry email link. Confirm the deployment version in Cloudflare and the commit in GitHub Actions.
+5. Attach `vedzora.com` as a **Worker Custom Domain** only after the domain is an active Cloudflare zone. Before changing delegation, export or inventory the current Squarespace zone and compare every record, including Google Workspace MX, SPF, DKIM, DMARC, TXT verification, subdomains, current web records and DNSSEC/DS. Preserve mail records and keep mail-related CNAMEs DNS-only. Do not switch nameservers before reviewing parity and the rollback plan. Resolve existing web-only record conflicts at cutover; do not remove any mail records. Repeat the HTTPS and site checks on the actual domain, and verify mail DNS after delegation.
+6. To recover from a bad release, turn the deploy switch off, roll back to a known-good Worker deployment, then fix or revert the change in GitHub. Do not change mail DNS while rolling back an application deploy.
+
+Static requests do not invoke a Worker script or D1. The admin, D1 binding and submissions are a later authenticated release; existing admin source and tests are not exposed in the deployed asset bundle.
+
+References: [Workers static assets](https://developers.cloudflare.com/workers/static-assets/), [GitHub Actions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/), [Worker Custom Domains](https://developers.cloudflare.com/workers/configuration/routing/custom-domains/).

@@ -30,6 +30,8 @@ for f,p in parsed.items():
         target=root/key.lstrip('/') if key else f
         assert target.is_file(),(f,url)
         if anchor: assert anchor in parsed[target].ids,(f,url)
+home = (root/'index.html').read_text()
+assert home.count('<section class="wrap band">') == 1, 'Expected one project-enquiry CTA on the home page'
 js=(root/'studio.js').read_text()
 assert 'encodeURIComponent' in js and 'rvr@vedzora.com' in js and '.innerHTML' not in js
 assert 'frame-ancestors' in (root/'_headers').read_text()
