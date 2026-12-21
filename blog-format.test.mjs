@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {renderBlogDraft,authorTools} from './blog-format.mjs';
+import {renderBlogDraft,authorTools} from './src/blog-format.mjs';
 test('renders headings, emphasis, code, lists, quotes and patterns',()=>{
  const sample='## Guide\n\n**Bold** or *italic* and \x60code\x60\n\n- first\n- second\n\n1. step\n\n> quote\n\n:::pattern Adapter\nExplain why.\n:::\n\n\x60\x60\x60js\nif (a < b) run();\n\x60\x60\x60';
  const html=renderBlogDraft(sample);
