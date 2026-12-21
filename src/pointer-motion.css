@@ -1,0 +1,6 @@
+/* Bounded pointer feedback is set on the decorative child/wrapper, never the link or SVG animation layer. */
+.magnetic-mark{display:inline-block;margin-inline-start:.48em;font-size:.98em;line-height:1}
+.circuit-viewport{display:block;transform-origin:center}
+@media(prefers-reduced-motion:reduce){
+ .magnetic-mark,.circuit-viewport{transform:none!important}
+}

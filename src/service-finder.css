@@ -1,0 +1,39 @@
+.service-finder{margin:0 0 1rem;border:1px solid #84a6ba4f;border-radius:.85rem;background:#10253a;color:#fff}
+.service-finder [hidden]{display:none!important}
+.service-finder summary{padding:.65rem .85rem;min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:.6rem;cursor:pointer;font-weight:720;list-style:none}
+.service-finder summary::-webkit-details-marker{display:none}
+.service-finder summary::after{content:"";display:block;border:solid #00c896;border-width:0 2px 2px 0;flex:0 0 .5rem;width:.5rem;height:.5rem;transform:rotate(45deg);margin-right:.25rem}
+.service-finder[open] summary::after{transform:rotate(225deg)}
+.finder-panel{padding:.35rem .85rem .85rem;border-top:1px solid #84a6ba4f}
+.finder-form label{display:block;margin:.25rem 0 .45rem;font-weight:650}
+.finder-controls{display:flex;gap:.5rem;flex-wrap:wrap}
+.finder-controls input{flex:1 1 12rem;min-width:0;min-height:48px;padding:.6rem .8rem;border-radius:.55rem;border:1px solid #8cacc4;background:#071b30;color:#fff;font:inherit}
+.finder-controls input:focus-visible{outline:3px solid #00c896;outline-offset:3px}
+.finder-controls button[aria-disabled=true]{cursor:wait;opacity:.82}
+.finder-status{margin:.55rem 0;font-size:.95rem}
+.finder-list{padding:0;margin:.6rem 0;list-style:none;display:grid;gap:.5rem}
+.finder-list:empty{display:none}
+.finder-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.6rem;align-items:center;padding:.55rem .7rem;border:1px solid #84a6ba4f;border-radius:.55rem}
+.finder-list a{display:inline-flex;align-items:center;min-height:44px;color:#fff;font-weight:700;text-underline-offset:.25em}
+.finder-list p{font-size:.92rem}
+.finder-fallback{display:inline-flex;align-items:center;min-height:44px}
+.finder-secondary{align-self:start;min-height:48px;padding:.5rem .7rem;font:inherit;font-weight:650;color:#fff;background:#071b30;border:1px solid #8cacc4;border-radius:.55rem;cursor:pointer}
+.finder-save{min-height:44px;min-width:44px;display:inline-flex;align-items:center;justify-content:center;gap:.35rem;padding:.4rem .52rem;border:1px solid #8cacc4;border-radius:.5rem;background:#071b30;color:#fff;font:inherit;cursor:pointer}
+.finder-save svg{width:1.2rem;height:1.2rem;fill:transparent;stroke:#00c896;stroke-width:1.8}
+.finder-save[aria-pressed=true] svg{fill:#00c896}
+.finder-skeleton{height:.6rem;width:min(14rem,75%);margin:.7rem 0;border-radius:4px;background:#34526a}
+@media(prefers-reduced-motion:no-preference){
+ html:not([data-decor-motion=paused]) .service-finder[open] summary::after{animation:finder-arrow .17s ease-out}
+ html:not([data-decor-motion=paused]) .service-finder[open] .finder-panel{animation:finder-arrive .19s ease-out}
+ html:not([data-decor-motion=paused]) .finder-save[aria-pressed=true] svg{animation:finder-heart .3s ease-out}
+}
+@keyframes finder-arrow{from{transform:rotate(45deg)}}
+@keyframes finder-arrive{from{opacity:.55;transform:translateY(-4px)}}
+@keyframes finder-heart{35%{transform:scale(1.21,.84)}65%{transform:scale(.94,1.12)}}
+@media(max-width:420px){.finder-controls button{width:100%}.finder-list li{grid-template-columns:1fr}.finder-save{justify-self:start}}
+.finder-dialog{width:min(28rem,calc(100% - 2rem));max-height:calc(100% - 2rem);padding:1rem;border:1px solid #8cacc4;border-radius:.85rem;background:#10253a;color:white}
+.finder-dialog::backdrop{background:#030a15b5}
+.finder-dialog p{margin:.45rem 0}
+.finder-dialog-actions{display:flex;flex-wrap:wrap;gap:.5rem}
+#finder-clear-confirm{border-color:#ecb1a0}
+#finder-clear-hold[data-holding]{outline:2px solid #00c896;outline-offset:2px}
