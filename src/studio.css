@@ -203,3 +203,10 @@ main{position:relative}
   }
  }
 }
+/* No hero motion button; a native accessibility checkbox lives in the footer. */
+.home .hero .motion-toggle{display:none!important}
+.motion-setting:not([hidden]){display:inline-flex;align-items:center;gap:.43rem;font-size:.74rem;white-space:nowrap}
+.motion-setting input{accent-color:#36bd9e;margin:0}
+.motion-setting input:checked{animation:motion-check-feedback .16s ease-out}
+@keyframes motion-check-feedback{50%{transform:scale(1.12,.84)}}
+@media(prefers-reduced-motion:reduce){.motion-setting input{animation:none}}
