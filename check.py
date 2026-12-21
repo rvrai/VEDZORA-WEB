@@ -32,6 +32,12 @@ for f,p in parsed.items():
         if anchor: assert anchor in parsed[target].ids,(f,url)
 home = (root/'index.html').read_text()
 assert home.count('<section class="wrap band">') == 1, 'Expected one project-enquiry CTA on the home page'
+css = (root/'studio.css').read_text()
+assert 'prefers-reduced-motion:no-preference' in css and 'prefers-reduced-motion:reduce' in css
+assert '<g class="circuit-nodes"' in home and 'class="wrap section home-services"' in home
+assert '<body class="home"' in home and 'href="#hero-circuit-network"' in home
+assert '@keyframes circuit-turn' in css and '@keyframes travel-current' in css
+assert '.home-services .services{--cell-pad:' in css
 js=(root/'studio.js').read_text()
 assert 'encodeURIComponent' in js and 'rvr@vedzora.com' in js and '.innerHTML' not in js
 assert 'frame-ancestors' in (root/'_headers').read_text()
@@ -39,7 +45,7 @@ assert ('noindex' in (root/'index.html').read_text()) == ('Disallow: /' in (root
 monogram = root/'assets/vedzora-wire-monogram.webp'
 favicon = root/'assets/vedzora-favicon.png'
 assert monogram.read_bytes()[:4] == b'RIFF' and monogram.read_bytes()[8:12] == b'WEBP'
-assert favicon.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+assert favicon.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n' and favicon.read_bytes()[25] == 6 # RGBA PNG
 assert not (root/'assets/vedzora-mark.svg').exists()
 for page in pages:
     html = page.read_text()
