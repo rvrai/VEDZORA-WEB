@@ -15,7 +15,12 @@ class Page(HTMLParser):
         if t=='label': self.labels.add(a.get('for'))
         if t in ('a','link','script','img'): self.refs.extend(a[k] for k in ('href','src') if k in a)
 pages=sorted(root.rglob('*.html'))
-assert len(pages)==7, pages
+assert len(pages)==8, pages
+blog = (root/'blog/index.html').read_text()
+assert 'No articles published yet' in blog and 'name="robots" content="noindex' in blog
+assert all('href="/blog/index.html"' in f.read_text() for f in pages)
+if (root/'sitemap.xml').is_file():
+    assert 'https://vedzora.com/blog/' not in (root/'sitemap.xml').read_text()
 parsed={}
 for f in pages:
     s=f.read_text()
