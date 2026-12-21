@@ -1,6 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" role="img" aria-label="Vedzora emerald V with gold circuit node">
-<defs><linearGradient id="trace" x1="0%" y1="100%" x2="100%" y2="0%"><stop offset="0%" stop-color="#009E79"/><stop offset="13%" stop-color="#00AA81"/><stop offset="34%" stop-color="#00BB8D"/><stop offset="55%" stop-color="#00C896"/><stop offset="89%" stop-color="#57E3B8"/><stop offset="100%" stop-color="#6CF2C7"/></linearGradient></defs>
-<path d="M15 18l25 44 25-44" fill="none" stroke="url(#trace)" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M28 20l12 21 12-21" fill="none" stroke="#00C896" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-<circle cx="65" cy="18" r="5" fill="#D4AF37"/>
-</svg>
