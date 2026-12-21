@@ -1,0 +1,10 @@
+# Static-only launch: no script, database, secrets or custom routes.
+name = "vedzora-web"
+compatibility_date = "2026-12-21"
+workers_dev = true
+preview_urls = false
+
+[assets]
+directory = "./dist"
+html_handling = "auto-trailing-slash"
+not_found_handling = "none"

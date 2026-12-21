@@ -9,8 +9,8 @@ Seven pre-rendered pages. Node 22 builds the site, but the host serves plain sta
 
 ## CI and hosting
 
-The GitHub workflow validates both builds, uploads the production artifact, and deploys that exact artifact to Cloudflare only after a successful build on `main`, once explicitly enabled. PR runs do not deploy. See [the production setup checklist](docs/production-launch.md) for hosting, GitHub settings, DNS cutover and verification.
+The GitHub workflow validates both builds, uploads the production artifact, and deploys that exact artifact to a static-assets Cloudflare Worker only after a successful build on `main`, once explicitly enabled. PR runs do not deploy. See [the production setup checklist](docs/production-launch.md) for hosting, GitHub settings, DNS cutover and verification.
 
-For an initial domain setup without moving nameservers, start with the www subdomain using the deployment host's verified CNAME target; inspect the apex separately. Before a nameserver change, copy and verify MX, SPF, DKIM, DMARC and other existing records. Registrar access and activation are separate from building the site. Verify the deployed HTTPS and security headers on the final domain before release.
+First verify the assigned `workers.dev` URL, then attach the apex domain separately. Before any nameserver change, copy and verify MX, SPF, DKIM, DMARC and other existing records. Registrar access and activation are separate from building the site.
 
 Public content remains static even if a future contact API or database reaches its limit. If one is introduced, route it separately and keep direct email as fallback. Add validation, scoped permissions, abuse controls and contact-retention rules before taking visitor data server-side.

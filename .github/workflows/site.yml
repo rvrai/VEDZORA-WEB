@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Deploy to the configured Cloudflare production project
+        description: Deploy to the configured Cloudflare production Worker
         type: boolean
         default: false
 permissions:
@@ -40,21 +40,19 @@ jobs:
       - run: node --test admin/worker.test.mjs
       - run: node build.mjs && python3 check.py
       - name: Build production bundle
-        env:
-          VEDZORA_SNAPSHOT_URL: ${{ vars.VEDZORA_SNAPSHOT_URL }}
-          VEDZORA_API_ORIGIN: ${{ vars.VEDZORA_API_ORIGIN }}
-          VEDZORA_TURNSTILE_SITE_KEY: ${{ vars.VEDZORA_TURNSTILE_SITE_KEY }}
         run: |
-          if [ -n "$VEDZORA_SNAPSHOT_URL" ]; then
-            node snapshot.mjs
-            export VEDZORA_CONTENT_FILE="$RUNNER_TEMP/vedzora-content.json"
-          fi
           node build.mjs --production
           python3 check.py
+          test -s dist/_headers
+          test -s dist/sitemap.xml
+          test ! -e dist/admin
+          test ! -e dist/api
       - uses: actions/upload-artifact@v4
         with:
           name: vedzora-production
-          path: dist/
+          path: |
+            dist/
+            wrangler.toml
           if-no-files-found: error
   deploy:
     if: >-
@@ -71,13 +69,9 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: vedzora-production
-          path: dist/
-      - name: Validate Cloudflare project setting
-        env:
-          PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT }}
-        run: '[[ "$PAGES_PROJECT" =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]]'
-      - uses: cloudflare/wrangler-action@v3
+      - name: Deploy static Worker
+        uses: cloudflare/wrangler-action@v4
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main
+          command: deploy --config wrangler.toml
