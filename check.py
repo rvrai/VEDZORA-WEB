@@ -1,0 +1,38 @@
+from html.parser import HTMLParser
+from pathlib import Path
+import re
+root=Path('dist')
+class Page(HTMLParser):
+    def __init__(self): super().__init__(); self.ids=set(); self.refs=[]; self.h1=0; self.control_ids=set(); self.labels=set()
+    def handle_starttag(self,t,attrs):
+        a=dict(attrs)
+        assert not any(k.startswith('on') for k in a), (t, a)
+        if t=='h1': self.h1+=1
+        if 'id' in a:
+            assert a['id'] not in self.ids,a['id']
+            self.ids.add(a['id'])
+            if t in {'textarea','select','input'}: self.control_ids.add(a['id'])
+        if t=='label': self.labels.add(a.get('for'))
+        if t in ('a','link','script','img'): self.refs.extend(a[k] for k in ('href','src') if k in a)
+pages=sorted(root.rglob('*.html'))
+assert len(pages)==7, pages
+parsed={}
+for f in pages:
+    s=f.read_text()
+    p=Page();p.feed(s);parsed[f]=p
+    assert p.h1==1 and 'main' in p.ids and p.control_ids<=p.labels,f
+    for k in ('name="description"','name="viewport"','Content-Security-Policy'):
+        assert k in s,(f,k)
+for f,p in parsed.items():
+    for url in p.refs:
+        if url.startswith(('https://','mailto:')): continue
+        key,_,anchor=url.partition('#')
+        target=root/key.lstrip('/') if key else f
+        assert target.is_file(),(f,url)
+        if anchor: assert anchor in parsed[target].ids,(f,url)
+js=(root/'studio.js').read_text()
+assert 'encodeURIComponent' in js and 'rvr@vedzora.com' in js and '.innerHTML' not in js
+assert 'frame-ancestors' in (root/'_headers').read_text()
+assert ('noindex' in (root/'index.html').read_text()) == ('Disallow: /' in (root/'robots.txt').read_text())
+assert (root/'assets/vedzora-mark.svg').is_file()
+print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')

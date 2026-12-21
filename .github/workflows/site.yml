@@ -1,0 +1,58 @@
+name: Validate and deploy Vedzora
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: Deploy to the configured Cloudflare production project
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --check build.mjs && node --check src/studio.js
+      - run: node --test admin/worker.test.mjs
+      - run: node build.mjs && python3 check.py
+      - name: Build production bundle
+        env:
+          VEDZORA_SNAPSHOT_URL: ${{ vars.VEDZORA_SNAPSHOT_URL }}
+          VEDZORA_API_ORIGIN: ${{ vars.VEDZORA_API_ORIGIN }}
+          VEDZORA_TURNSTILE_SITE_KEY: ${{ vars.VEDZORA_TURNSTILE_SITE_KEY }}
+        run: |
+          if [ -n "$VEDZORA_SNAPSHOT_URL" ]; then
+            node snapshot.mjs
+            export VEDZORA_CONTENT_FILE="$RUNNER_TEMP/vedzora-content.json"
+          fi
+          node build.mjs --production
+          python3 check.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vedzora-production
+          path: dist/
+          if-no-files-found: error
+  deploy:
+    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    needs: check
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vedzora-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: vedzora-production
+          path: dist/
+      - uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ vars.CLOUDFLARE_PAGES_PROJECT }} --branch=main
