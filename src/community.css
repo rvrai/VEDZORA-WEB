@@ -34,3 +34,16 @@
 .author-upload>div{margin:.65rem 0}
 .author-upload input{display:block;margin:.35rem 0;min-width:0}
 @media(max-width:700px){.draft-columns{grid-template-columns:1fr}.draft-picker select{width:100%}.blog-post-body :is(h2,h3){overflow-wrap:anywhere}.blog-replies{margin-left:.35rem;padding-left:.35rem}}
+
+.community-auth{max-width:40rem;border:1px solid #567285;border-radius:.65rem;background:#0c2236;padding:.9rem;margin-top:1rem}
+.community-auth h2{margin-top:0}
+.community-auth form{display:grid;gap:.48rem}
+.community-auth form .cta{justify-self:start;margin-top:.4rem}
+.community-auth form input{width:100%;max-width:36rem}
+.community-auth form label,.community-auth form p{margin:0}
+
+
+.blog-auth-notice{margin:.75rem 0;padding:.75rem;border:1px solid #7997ad;border-radius:.5rem;background:#102c42}
+.blog-auth-notice h3{margin:0 0 .45rem}
+.blog-auth-notice p+p{margin-top:.45rem}
+.blog-attachments img{display:block;max-inline-size:min(100%,42rem);height:auto;border-radius:.65rem}

@@ -25,6 +25,11 @@ if blog_live:
     assert 'class="author-workspace" hidden' in author and 'class="author-upload"' in author
     assert 'name="robots" content="noindex' in author and author.count('data-format=')==11
     assert 'Photos are compressed to WebP before uploading' in author
+    assert 'data-blog-auth-form="signup"' in author and 'data-blog-auth-form="login"' in author
+    assert 'Check your inbox' in author and 'data-blog-auth-notice' in author
+    assert 'data-blog-auth-form="verify"' not in author and 'one-time-code' not in author
+    assert 'Continue with Google' not in author
+    assert (root/'blog-auth-ui.mjs').is_file()
     assert 'blog-ui.mjs' in blog and 'blog-ui.mjs' in author and 'editor.mjs' in author
 else:
     assert 'No articles published yet' in blog and not (root/'blog-ui.mjs').exists()

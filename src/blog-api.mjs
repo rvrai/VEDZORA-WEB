@@ -1,3 +1,4 @@
+const queueName=type=>{if(['posts','comments','attachments'].includes(type))return type;throw new TypeError('Invalid queue');};
 const PREFIX='/blog/api';
 const ID=/^[A-Za-z0-9_-]{1,128}$/;
 export const safeId=(value)=>typeof value==='string'&&ID.test(value)?value:null;
@@ -19,6 +20,8 @@ export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
  const cursor=(c)=>typeof c==='string'&&c.length&&c.length<=1024?'?cursor='+encodeURIComponent(c):'';
  return {
   session:()=>request('/session'),
+  moderation:(type)=>request('/moderation/'+queueName(type)),
+  moderate:(type,item,status)=>request('/moderation/'+queueName(type)+'/'+id(item),{method:'PATCH',data:{status}}),
   posts:(c)=>request('/posts'+cursor(c)),
   post:(s)=>request('/posts/'+slug(s)),
   comments:(post,c)=>request('/posts/'+id(post)+'/comments'+cursor(c)),
@@ -32,16 +35,6 @@ export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
   putPart:(post,attach,number,part)=>request('/drafts/'+id(post)+'/attachments/'+id(attach)+'/parts/'+id(String(number)),{method:'PUT',part}),
   finishAttachment:(post,attach)=>request('/drafts/'+id(post)+'/attachments/'+id(attach)+'/complete',{method:'POST'})
  };
-}
-export function safeSignInURL(value,origin) {
- if(typeof value!=='string'||!value||value.length>2400) return null;
- try {
-  const url=new URL(value,origin);
-  if(url.username||url.password||url.protocol!=='https:') return null;
-  if(url.origin===origin && (/^\/cdn-cgi\/access\/(?:login|authorize)(?:\/|$)/.test(url.pathname)||/^\/blog\/api\/(?:login|sign-in|auth|session)(?:\/|$)/.test(url.pathname))) return url.href;
-  if(/^[a-z0-9-]+\.cloudflareaccess\.com$/.test(url.hostname) && /^\/(?:cdn-cgi\/access\/)?(?:login|authorize)(?:\/|$)/.test(url.pathname)) return url.href;
-  return null;
- } catch { return null; }
 }
 export function threadComments(list) {
  const all=new Map(), roots=new Map();

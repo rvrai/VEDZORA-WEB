@@ -210,6 +210,11 @@ async function readRoute(req,env,ctx,attachments,path,url){
   if(path==='/moderation/posts'){
    return json({items:await list(env,`SELECT p.id,p.slug,p.title,p.excerpt,p.body,p.status,p.updated_at,a.display_name AS author_name FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='pending' ORDER BY p.updated_at DESC,p.id DESC LIMIT 25`)});
   }
+  const mediaReview=path.match(/^\/moderation\/attachments\/([^/]+)\/view$/);
+  if(mediaReview){
+   if(!attachments?.handle)bad(404,'Attachment not found.');
+   return attachments.handle(req,env,ctx,{kind:'review',attachmentId:requireId(mediaReview[1]),actor});
+  }
   if(path==='/moderation/attachments')return json({items:attachments?.pending?await attachments.pending(env,actor):[]});
   if(path==='/moderation/comments'){
    return json({items:await list(env,`SELECT c.id,c.post_id,c.parent_id,c.body,c.status,c.created_at,a.display_name AS author_name FROM blog_comments c JOIN blog_accounts a ON a.id=c.author_id WHERE c.status='pending' ORDER BY c.created_at DESC,c.id DESC LIMIT 25`)});

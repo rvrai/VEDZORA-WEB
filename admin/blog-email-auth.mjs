@@ -1,0 +1,214 @@
+// Native email auth is disabled by default. Firebase Auth alone handles passwords and built-in email action links.
+const routePrefix='/blog/auth/';
+const cookieName='__Host-vedzora-blog';
+const sessionPattern=/^[a-f0-9]{64}$/;
+const enc=new TextEncoder();
+const asHex=bytes=>[...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');
+const digest=async text=>asHex(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(text))));
+const issue=(status,message)=>{throw Object.assign(new Error(message),{status});};
+const statement=(env,q,...args)=>env.DB.prepare(q).bind(...args);
+const first=(env,q,...args)=>statement(env,q,...args).first();
+const run=(env,q,...args)=>statement(env,q,...args).run();
+const response=(body,status=200,extra={})=>new Response(JSON.stringify(body),{status,headers:{
+ 'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',
+ 'Referrer-Policy':'no-referrer',...extra
+}});
+const open=env=>env.BLOG_ENABLED==='on'&&env.BLOG_NATIVE_AUTH_ENABLED==='on';
+const identityToolkit='https://identitytoolkit.googleapis.com/v1';
+const firebaseUid=/^[A-Za-z0-9_-]{1,128}$/;
+function firebaseProject(env){
+ const v=env.BLOG_FIREBASE_PROJECT_ID??'';
+ return /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(v)?v:null;
+}
+export const emailAuthIssuer=env=>firebaseProject(env)?'https://securetoken.google.com/'+firebaseProject(env):null;
+function providerKey(env){
+ const key=env.BLOG_FIREBASE_API_KEY??'';
+ return /^AIza[0-9A-Za-z_-]{32,50}$/.test(key)?key:null;
+}
+const strictOrigin=(req,env)=>{
+ const url=new URL(req.url),origin=req.headers.get('Origin');
+ const from=req.headers.get('Sec-Fetch-Site');
+ return url.protocol==='https:'&&origin===url.origin&&
+  (!env.BLOG_PUBLIC_ORIGIN||env.BLOG_PUBLIC_ORIGIN===url.origin)&&(!from||from==='same-origin');
+};
+function cookie(req){
+ const found=(req.headers.get('Cookie')??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(cookieName+'='));
+ if(found.length!==1)return null;
+ const token=found[0].slice(cookieName.length+1);
+ return sessionPattern.test(token)?token:null;
+}
+const cookieHeader=(token,seconds)=>cookieName+'='+token+'; Max-Age='+seconds+'; Path=/; Secure; HttpOnly; SameSite=Lax';
+const clearHeader=()=>cookieHeader('',0)+'; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
+function numberIn(value,fallback,min,max){
+ return typeof value==='string'&&/^\d{1,7}$/.test(value)?Math.min(max,Math.max(min,Number(value))):fallback;
+}
+function emailOf(value){
+ if(typeof value!=='string')return null;
+ const x=value.trim().toLowerCase();
+ return x.length<=254&&/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(x)&&!/[\u0000-\u001f\u007f]/.test(x)?x:null;
+}
+async function body(req){
+ if(!/^application\/json(?:\s*;|$)/i.test(req.headers.get('Content-Type')??''))issue(415,'Use JSON.');
+ const reader=req.body?.getReader();
+ if(!reader)issue(400,'Enter the required fields.');
+ const decoder=new TextDecoder('utf-8',{fatal:true});
+ let count=0,text='';
+ try{
+  for(;;){
+   const {done,value}=await reader.read();if(done)break;
+   count+=value.byteLength;
+   if(count>4096){await reader.cancel().catch(()=>{});issue(413,'Request is too large.');}
+   text+=decoder.decode(value,{stream:true});
+  }
+  const data=JSON.parse(text+decoder.decode());
+  if(!data||typeof data!=='object'||Array.isArray(data))issue(400,'Enter the required fields.');
+  return data;
+ }catch(e){if(e?.status)throw e;issue(400,'Invalid request.');}
+}
+async function enforceLimits(req,env,email){
+ const ip=req.headers.get('CF-Connecting-IP')??'';
+ if(!env.BLOG_AUTH_LIMITER?.limit||!ip||ip.length>45||!/^[0-9a-f:.]+$/i.test(ip))issue(503,'Registration and sign-in are temporarily unavailable.');
+ const keys=await Promise.all([digest('blog-auth:ip:'+ip),digest('blog-auth:email:'+email)]);
+ const result=await Promise.all(keys.map(key=>env.BLOG_AUTH_LIMITER.limit({key})));
+ if(result.some(x=>!x?.success))issue(429,'Too many attempts. Try again later.');
+}
+async function reserveEmail(env){
+ // UTC-day budget is shared by signup and explicit resend, before any mail API call.
+ const day=new Date().toISOString().slice(0,10);
+ const cap=numberIn(env.BLOG_AUTH_EMAIL_DAY_CAP,35,1,80);
+ const row=await first(env,`INSERT INTO blog_email_budget(day,attempts) VALUES(?,1)
+   ON CONFLICT(day) DO UPDATE SET attempts=blog_email_budget.attempts+1
+   WHERE blog_email_budget.attempts<? RETURNING attempts`,day,cap);
+ if(!row)issue(429,'Verification email limit reached. Try again tomorrow.');
+}
+const providerRoutes={
+ signup:'accounts:signUp',login:'accounts:signInWithPassword',lookup:'accounts:lookup',email:'accounts:sendOobCode'
+};
+const firebaseCode=value=>{
+ const msg=value?.error?.message;
+ return typeof msg==='string'?msg.split(':',1)[0].trim():'';
+};
+async function providerCall(env,action,fields,fetcher){
+ const key=providerKey(env),route=providerRoutes[action];
+ if(!firebaseProject(env)||!key||!route)issue(503,'Registration and sign-in are temporarily unavailable.');
+ const dest=new URL(identityToolkit+'/'+route);dest.searchParams.set('key',key);
+ const res=await fetcher(dest.href,{method:'POST',redirect:'error',
+  headers:{'Content-Type':'application/json','Accept':'application/json'},
+  body:JSON.stringify(fields)
+ });
+ let value=null;try{value=await res.json();}catch{}
+ const code=firebaseCode(value);
+ if(res.status===429||['TOO_MANY_ATTEMPTS_TRY_LATER','QUOTA_EXCEEDED'].includes(code))issue(429,'Too many attempts. Try again later.');
+ if(res.status>=500)issue(503,'Registration and sign-in are temporarily unavailable.');
+ return {ok:res.ok,value,code};
+}
+function tokenFrom(result,email){
+ const v=result.value;
+ if(!result.ok||typeof v?.idToken!=='string'||!v.idToken||v.idToken.length>16000||typeof v.localId!=='string'||!firebaseUid.test(v.localId)||emailOf(v.email)!==email)
+  issue(503,'Registration and sign-in are temporarily unavailable.');
+ return {idToken:v.idToken,uid:v.localId};
+}
+async function mailVerification(req,env,idToken,fetcher){
+ // Default Firebase-hosted link handler. A fixed first-party return is opt-in and has to
+ // be in Firebase Authorized Domains; do not accept client-supplied redirect destinations.
+ const fields={requestType:'VERIFY_EMAIL',idToken};
+ if(env.BLOG_FIREBASE_CONTINUE==='on')fields.continueUrl=new URL('/blog/author/',req.url).href;
+ const result=await providerCall(env,'email',fields,fetcher);
+ if(!result.ok||!result.value)issue(503,'Verification email is temporarily unavailable.');
+}
+async function signUp(req,env,fields,fetcher){
+ await reserveEmail(env);
+ const result=await providerCall(env,'signup',{...fields,returnSecureToken:true},fetcher);
+ if(!result.ok&&result.code==='EMAIL_EXISTS')return;
+ if(!result.ok&&result.code==='WEAK_PASSWORD')issue(400,'Choose a stronger password.');
+ const account=tokenFrom(result,fields.email);
+ await mailVerification(req,env,account.idToken,fetcher);
+}
+async function passwordUser(env,fields,fetcher){
+ const login=await providerCall(env,'login',{...fields,returnSecureToken:true},fetcher);
+ // The provider's enumeration protection may combine errors into INVALID_LOGIN_CREDENTIALS.
+ if(!login.ok&&['INVALID_LOGIN_CREDENTIALS','EMAIL_NOT_FOUND','INVALID_PASSWORD','USER_DISABLED','INVALID_EMAIL'].includes(login.code))
+  issue(401,'Email or password could not be verified.');
+ const account=tokenFrom(login,fields.email);
+ const data=await providerCall(env,'lookup',{idToken:account.idToken},fetcher);
+ const record=data.ok&&Array.isArray(data.value?.users)&&data.value.users.length===1?data.value.users[0]:null;
+ if(!record||record.disabled===true||record.localId!==account.uid||emailOf(record.email)!==fields.email)
+  issue(401,'Email or password could not be verified.');
+ return {idToken:account.idToken,issuer:emailAuthIssuer(env),subject:account.uid,email:fields.email,email_verified:record.emailVerified===true};
+}
+async function newSession(req,env,id){
+ if(!env.DB?.batch)issue(503,'Registration and sign-in are temporarily unavailable.');
+ const max=numberIn(env.BLOG_AUTH_SESSION_SECONDS,28800,900,86400);
+ const token=asHex(crypto.getRandomValues(new Uint8Array(32))),hash=await digest(token);
+ const prior=cookie(req),priorHash=prior?await digest(prior):null;
+ const expires=Math.floor(Date.now()/1000)+max;
+ const now=Math.floor(Date.now()/1000);
+ const batch=[
+  statement(env,'DELETE FROM blog_email_sessions WHERE token_hash=?',priorHash??''),
+  statement(env,`INSERT INTO blog_email_sessions(token_hash,issuer,subject,email,created_at,expires_at) VALUES(?,?,?,?,?,?)`,hash,id.issuer,id.subject,id.email,now,expires),
+  statement(env,`DELETE FROM blog_email_sessions WHERE token_hash IN(
+    SELECT token_hash FROM blog_email_sessions WHERE expires_at<=? ORDER BY expires_at LIMIT 40
+   )`,now),
+  statement(env,`DELETE FROM blog_email_sessions WHERE token_hash IN(
+    SELECT token_hash FROM blog_email_sessions WHERE issuer=? AND subject=? AND token_hash<>? ORDER BY expires_at DESC,token_hash LIMIT -1 OFFSET 4
+   )`,id.issuer,id.subject,hash)
+ ];
+ await env.DB.batch(batch);
+ return cookieHeader(token,max);
+}
+export function isEmailBlogAuthPath(path){return path==='/blog/auth'||path.startsWith(routePrefix);}
+export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
+ const path=new URL(req.url).pathname;
+ const action=path.startsWith(routePrefix)?path.slice(routePrefix.length):'';
+ try{
+  if(!open(env)||!['signup','resend','login','logout'].includes(action))issue(404,'Not found.');
+  if(req.method!=='POST')return response({error:'Method not allowed.'},405,{Allow:'POST'});
+  if(!strictOrigin(req,env))issue(403,'Invalid origin.');
+  if(!env.DB)issue(503,'Registration and sign-in are temporarily unavailable.');
+  if(action==='logout'){
+   try{
+    const token=cookie(req);
+    if(token)await run(env,'DELETE FROM blog_email_sessions WHERE token_hash=?',await digest(token));
+    return response({ok:true},200,{'Set-Cookie':clearHeader()});
+   }catch{return response({error:'Unable to revoke this session. Try again.'},503);}
+  }
+  if(!firebaseProject(env)||!providerKey(env))issue(503,'Registration and sign-in are temporarily unavailable.');
+  const data=await body(req);
+  const email=emailOf(data.email);
+  if(!email)issue(400,'Enter a valid email.');
+  const password=data.password;
+  if(typeof password!=='string'||password.includes('\u0000')||enc.encode(password).length>72||
+     (action==='signup'?[...password].length<12:password.length===0))
+   issue(400,action==='signup'?'Use at least 12 characters and at most 72 UTF-8 bytes.':'Enter a valid password.');
+  const fields={email,password};
+  await enforceLimits(req,env,email);
+  if(action==='signup'){
+   await signUp(req,env,fields,fetcher);
+   return response({ok:true,next:'check_email'},202);
+  }
+  const user=await passwordUser(env,fields,fetcher);
+  if(action==='resend'){
+   // Resend requires valid credentials and never starts a session.
+   if(!user.email_verified){await reserveEmail(env);await mailVerification(req,env,user.idToken,fetcher);}
+   return response({ok:true,next:'check_email'},202);
+  }
+  if(!user.email_verified)return response({error:'Verify your email before signing in.',code:'email_not_verified'},403);
+  return response({ok:true},200,{'Set-Cookie':await newSession(req,env,user)});
+ }catch(e){
+  const status=Number.isInteger(e?.status)&&e.status>=400&&e.status<600?e.status:503;
+  return response({error:status===503?'Registration and sign-in are temporarily unavailable.':e.message},status);
+ }
+}
+export function createEmailAuthVerifier(env){
+ return {async fetch(req){
+  try{
+   if(!open(env)||!env.DB||!emailAuthIssuer(env))return response({error:'Unavailable.'},503);
+   if(req.method!=='GET'||req.url!=='https://blog-auth.internal/verify')return response({error:'Not found.'},404);
+   const token=cookie(req);if(!token)return response({error:'Sign in required.'},401);
+   const user=await first(env,`SELECT issuer,subject,email FROM blog_email_sessions
+    WHERE token_hash=? AND expires_at>? AND issuer=?`,await digest(token),Math.floor(Date.now()/1000),emailAuthIssuer(env));
+   if(!user)return response({error:'Sign in required.'},401);
+   return response({...user,email_verified:true});
+  }catch{return response({error:'Unavailable.'},503);}
+ }};
+}

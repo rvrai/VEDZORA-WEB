@@ -103,8 +103,12 @@ async function moderate(req,env,p){
  }
  return json({status});
 }
-async function download(env,p){
- const row=await first(env,`SELECT ${rowFields} FROM blog_uploads u JOIN blog_posts p ON p.id=u.post_id WHERE u.id=? AND u.status='approved' AND p.status='published'`,p.attachmentId);
+async function download(env,p,review=false){
+ if(review&&p.actor?.role!=='admin')throw new UploadError(403,'Owner access required.');
+ const query=review?
+  `SELECT ${rowFields} FROM blog_uploads u WHERE u.id=? AND u.status IN ('pending','approved')`:
+  `SELECT ${rowFields} FROM blog_uploads u JOIN blog_posts p ON p.id=u.post_id WHERE u.id=? AND u.status='approved' AND p.status='published'`;
+ const row=await first(env,query,p.attachmentId);
  if(!row) throw new UploadError(404,'Attachment not found.');
  const plan=rowPlan(row),photo=!!row.photo;
  let index=0;
@@ -148,6 +152,7 @@ export const blogAttachments={
    if(!files(env))throw new UploadError(503,'Attachments are disabled.');
    if(p.kind!=='start'&&!idOK(p.attachmentId))throw new UploadError(404,'Attachment not found.');
    if(p.kind==='download')return await download(env,p);
+   if(p.kind==='review')return await download(env,p,true);
    if(!p.actor)throw new UploadError(401,'Sign in to upload.');
    if(p.kind==='moderate')return await moderate(req,env,p);
    if(!idOK(p.postId))throw new UploadError(404,'Draft not found.');

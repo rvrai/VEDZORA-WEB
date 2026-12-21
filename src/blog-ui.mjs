@@ -1,9 +1,10 @@
-import {createBlogApi, safeSlug, safeId, safeSignInURL, threadComments, uploadLimits, sourcePhoto, approvedPhoto, validUpload, uploadAttachment} from './blog-api.mjs';
+import {createBlogApi, safeSlug, safeId, threadComments, uploadLimits, sourcePhoto, approvedPhoto, validUpload, uploadAttachment} from './blog-api.mjs';
 import {renderBlogDraft} from './blog-format.mjs';
 import {prepareBlogPhoto} from './blog-photo.mjs';
+import {createBlogAuthApi,mountBlogAuth} from './blog-auth-ui.mjs';
 
 const root=document.querySelector('[data-community]');
-const api=createBlogApi();
+const api=createBlogApi(), authApi=createBlogAuthApi();
 if(root) void initialize(root);
 function el(tag,text='',attributes={}){
  const node=document.createElement(tag);
@@ -20,17 +21,14 @@ function readDate(value){
 function describe(post){return [line(post.author_name,80),readDate(post.published_at)].filter(Boolean).join(' · ');}
 function statusAt(parent){const node=el('p','',{role:'status',class:'community-status'});parent.append(node);return node;}
 function fillMarkup(node,body){node.innerHTML=renderBlogDraft(line(body,100000));}
-function authLink(session){
- const url=safeSignInURL(session?.sign_in_url,location.origin);
- return url?el('a','Sign in',{href:url,class:'cta'}):null;
-}
 function attachments(out,items){
  const valid=(Array.isArray(items)?items:[]).slice(0,20).filter(object=>safeId(object?.id)&&line(object.name,150));
  if(!valid.length) return;
  const list=el('ul','',{class:'blog-attachments'});
  for(const item of valid){
   const li=el('li'),href='/blog/api/attachments/'+encodeURIComponent(item.id);
-  li.append(el('a',line(item.name,150),{href,download:''}));
+  if(item.photo===true&&item.mime==='image/webp') li.append(el('img','',{src:href,alt:line(item.name,150),loading:'lazy',decoding:'async'}));
+  else li.append(el('a',line(item.name,150),{href,download:''}));
   list.append(li);
  }
  out.append(list);
@@ -38,7 +36,7 @@ function attachments(out,items){
 async function initialize(area){
  const status=area.querySelector('[role="status"]');
  status.textContent=area.dataset.community==='author'?'Checking your account…':'Loading articles…';
- const session=await api.session().catch(()=>({user:null}));
+ const session=await api.session().then(value=>({...value,available:true})).catch(()=>({user:null,available:false}));
  if(area.dataset.community==='author'){
   await authors(area,status,session);
   return;
@@ -46,10 +44,7 @@ async function initialize(area){
  const href=new URL(location.href),slug=safeSlug(href.searchParams.get('post'));
  const auth=area.querySelector('.community-account'), shell=area.querySelector('.community-content');
  if(session.user) auth.append(el('a','Author workspace',{class:'textlink',href:'/blog/author/index.html'}));
- else {
-  const signIn=authLink(session);
-  if(signIn) auth.append(signIn);
- }
+ else if(session.available) auth.append(el('a','Sign in or create an account',{href:'/blog/author/index.html',class:'textlink'}));
  if(!slug){
   const list=el('ul','',{class:'blog-index'});shell.append(list);
   await pages(shell,status,api.posts,(object,append)=>{
@@ -192,12 +187,14 @@ async function discuss(parent,post,session){
 async function authors(area,status,session){
  const workspace=area.querySelector('.author-workspace'),auth=area.querySelector('.community-account');
  if(!session.user){
+  if(!session.available){status.textContent='Account access is unavailable right now. Please try again later.';return;}
   status.textContent='Sign in to write, save drafts, and submit an article.';
-  const signIn=authLink(session);
-  if(signIn)auth.append(signIn);
+  const widget=area.querySelector('[data-blog-auth]');
+  if(widget)mountBlogAuth(widget,authApi,()=>location.reload());
   return;
  }
- auth.append(el('p','Signed in as '+line(session.user.display_name,80)));
+ const signOut=el('button','Sign out',{type:'button',class:'blog-button'});
+ auth.append(el('p','Signed in as '+line(session.user.display_name,80)),signOut);
  const form=workspace.querySelector('#author-form');
  const chooser=workspace.querySelector('#draft-choice');
  const open=workspace.querySelector('#open-draft');
@@ -213,6 +210,12 @@ async function authors(area,status,session){
  const uploadItems=uploadZone.querySelector('#draft-attachments');
  const limits=uploadLimits(session);
  let current=null,busy=false,dirty=false,request=0;
+ signOut.addEventListener('click',async()=>{
+  if(busy||(dirty&&!window.confirm('Sign out and discard unsaved changes?')))return;
+  signOut.disabled=true;signOut.textContent='Signing out…';
+  try{await authApi('logout');dirty=false;location.reload();}
+  catch(error){status.textContent=line(error.message)||'Could not sign out.';signOut.disabled=false;signOut.textContent='Sign out';}
+ });
  function showFields(){
   const edit=!current||stateOf(current)==='draft';
   const active=edit&&!busy;
@@ -318,4 +321,8 @@ async function authors(area,status,session){
  fileButton.addEventListener('click',()=>void upload(file,false));
  workspace.hidden=false;status.textContent='Load an existing draft or start a new one.';
  showFields();await drafts();
+ if(session.user.role==='admin'){
+  try{const {mountModeration}=await import('./blog-moderation.mjs');await mountModeration(area,api);}
+  catch{const ownerStatus=statusAt(area);ownerStatus.textContent='Moderation is temporarily unavailable.';}
+ }
 }

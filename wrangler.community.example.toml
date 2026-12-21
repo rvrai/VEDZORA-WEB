@@ -1,0 +1,41 @@
+# Optional same-origin community staging. The ordinary static deployment does not use this file.
+name = "vedzora-community-staging"
+main = "community-worker.mjs"
+compatibility_date = "2026-12-21"
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+run_worker_first = ["/blog/api/*", "/blog/auth/*"]
+
+[vars]
+BLOG_ENABLED = "off"
+BLOG_NATIVE_AUTH_ENABLED = "off"
+BLOG_MEDIA_ENABLED = "false"
+BLOG_PUBLIC_ORIGIN = "https://APPROVED_STAGING_DOMAIN"
+BLOG_FIREBASE_PROJECT_ID = "APPROVED_FIREBASE_PROJECT_ID"
+BLOG_AUTH_EMAIL_DAY_CAP = "75"
+# Supply BLOG_FIREBASE_API_KEY via Wrangler secret; no Firebase service account key is needed.
+# Set BLOG_OWNER_EMAILS to the expected verified owner email before allowing moderation.
+
+[[d1_databases]]
+binding = "DB"
+database_name = "vedzora-community-staging"
+database_id = "APPROVED_ISOLATED_D1_ID"
+migrations_dir = "admin/migrations"
+
+[[kv_namespaces]]
+binding = "BLOG_MEDIA"
+id = "APPROVED_FREE_KV_NAMESPACE_ID"
+
+[[ratelimits]]
+name = "BLOG_WRITE_LIMITER"
+namespace_id = "1002"
+simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "BLOG_AUTH_LIMITER"
+namespace_id = "1003"
+simple = { limit = 8, period = 60 }
