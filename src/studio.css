@@ -29,3 +29,29 @@
  .hero::after{animation:atmosphere-in 1.15s ease-out both}
  .hero-art .circuit-nodes{animation:circuit-in 1.45s ease-out both}
 }
+
+/* Editorial homepage: shared hero canvas; glass is an accent, not a container. */
+.hero-grid{grid-template-columns:minmax(0,1.19fr) minmax(0,.81fr);gap:clamp(1.2rem,3.8vw,3.3rem);padding-block:clamp(4rem,7.35vw,6.15rem)}
+.hero-copy h1{font-size:clamp(2.85rem,5.9vw,5.45rem);text-wrap:initial}
+.hero-copy .eyebrow{color:#e6c56a}
+.hero .stage{width:min(100%,448px);border:0;border-radius:0;box-shadow:none;background:none}
+.hero .stage::before{position:absolute;z-index:-1;content:"";pointer-events:none;inset:2% -12% 6% -14%;background:radial-gradient(ellipse at var(--f55) var(--f34),#cfa73b12 var(--f0),#1c685619 var(--f13),#17685611 var(--f34),#17685607 var(--f55),transparent var(--f89))}
+.hero-art{height:clamp(15rem,30vw,23rem)}
+.stage-caption{border-top:1px solid #8accc82e;padding:.6rem .1rem 0}
+.home-services .services{grid-template-columns:1fr;gap:0}
+.home-services .service{display:grid;grid-template-columns:minmax(10rem,1fr) minmax(0,1.2fr) max-content;grid-template-rows:auto auto;gap:0 clamp(1.1rem,3vw,2.5rem);align-items:center;min-height:5.6rem;padding:1rem .25rem;border:0;border-top:1px solid #7795ae38;border-radius:0;box-shadow:none;background:none;transform:none}
+.home-services .service:last-child{border-bottom:1px solid #7795ae38}
+.home-services .service .tag{grid-column:1;grid-row:1;align-self:end;margin-bottom:.3rem}
+.home-services .service h3{grid-column:1;grid-row:2;align-self:start}
+.home-services .service p:not(.tag){grid-column:2;grid-row:1/span 2;margin:0}
+.home-services .service .textlink{grid-column:3;grid-row:1/span 2;margin:0}
+.home-services .service:focus-within,.home-services .service:hover{border-top-color:#00c8966b}
+@media(max-width:650px){
+ .hero-grid{grid-template-columns:1fr;padding-block:2.8rem 1.65rem}
+ .hero-copy h1{font-size:clamp(2.48rem,9.3vw,3.45rem)}
+ .hero-art{height:clamp(9.4rem,45vw,13.8rem)}
+ .hero .stage{justify-self:center;width:min(100%,27rem)}
+ .home-services .service{display:block;min-height:0;padding:.95rem 0}
+ .home-services .service p:not(.tag){margin-top:.35rem}
+ .home-services .service .textlink{margin-top:.28rem}
+}
