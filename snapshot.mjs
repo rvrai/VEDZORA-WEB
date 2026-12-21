@@ -1,0 +1,10 @@
+import fs from 'node:fs';
+import {validateContent} from './content.mjs';
+const url=process.env.VEDZORA_SNAPSHOT_URL;
+if(!url)process.exit(0);
+const target=new URL(url);
+if(target.protocol!=='https:'||target.username||target.password||target.pathname!=='/public/snapshot')throw Error('Invalid snapshot URL');
+const response=await fetch(target,{redirect:'error',signal:AbortSignal.timeout(8000)});
+if(!response.ok)throw Error('Published snapshot is unavailable; keep the last successful deployment.');
+const data=validateContent(await response.json());
+fs.writeFileSync(process.env.RUNNER_TEMP ? process.env.RUNNER_TEMP+'/vedzora-content.json' : './vedzora-content.json',JSON.stringify(data));
