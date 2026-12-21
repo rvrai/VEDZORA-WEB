@@ -1,43 +1,22 @@
 'use strict';
-// The hero has no motion button. Keep an unobtrusive accessibility preference in the footer.
+// Decorative motion follows the OS preference; the site has no motion control.
 (() => {
  const root=document.documentElement;
- document.querySelector('.hero .motion-toggle')?.remove();
- const footer=document.querySelector('.footer .foot');
- const label=footer&&document.createElement('label');
- const control=label&&document.createElement('input');
- if(control){
-  control.type='checkbox';
-  label.className='motion-setting';
-  label.hidden=true;
-  label.append(control,' Reduce decorative motion');
-  footer.append(label);
- }
  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
- const key='vedzora:decorative-motion-paused';
- const saved=()=>{try{return window.localStorage.getItem(key)==='1';}catch{return false;}};
- let paused=saved();
  const update=(intro=false)=>{
-  if(label)label.hidden=motion.matches;
-  if(control)control.checked=paused;
   if(motion.matches){
    delete root.dataset.decorMotion;delete root.dataset.decorIntro;delete root.dataset.decorPref;
    return;
   }
-  root.dataset.decorPref=paused?'off':'on';
-  root.dataset.decorMotion=paused?'paused':'playing';
-  if(intro&&!paused)root.dataset.decorIntro='';
+  root.dataset.decorPref='on';
+  root.dataset.decorMotion='playing';
+  if(intro)root.dataset.decorIntro='';
   else delete root.dataset.decorIntro;
  };
- control?.addEventListener('change',()=>{
-  paused=control.checked;
-  try{window.localStorage.setItem(key,paused?'1':'0');}catch{}
-  update();
- });
- const stopTransition=event=>{if(paused||motion.matches)event.viewTransition?.skipTransition();};
+ const stopTransition=event=>{if(motion.matches)event.viewTransition?.skipTransition();};
  window.addEventListener('pageswap',stopTransition);
  window.addEventListener('pagereveal',stopTransition);
- window.addEventListener('pageshow',event=>{if(event.persisted){paused=saved();update();}});
+ window.addEventListener('pageshow',event=>{if(event.persisted)update();});
  motion.addEventListener?.('change',()=>update());
  update(true);
  // One visual indicator moves between real native links; it never intercepts a click.
@@ -59,7 +38,7 @@
    }
    if(!previous&&!next)return;
    animation?.cancel();
-   animation=pill.animate([from??to,to],{duration:paused||motion.matches?0:190,easing:'cubic-bezier(.22,.82,.24,1)',fill:'both'});
+   animation=pill.animate([from??to,to],{duration:motion.matches?0:190,easing:'cubic-bezier(.22,.82,.24,1)',fill:'both'});
    previous=to;target=next;
   };
   const hit=e=>e.target.closest?.('a');

@@ -57,12 +57,14 @@ assert 'prefers-reduced-motion:no-preference' in css and 'prefers-reduced-motion
 assert '<g class="circuit-nodes"' in home and 'class="wrap section home-services"' in home
 assert '<body class="home"' in home and 'id="hero-circuit-network"' in home
 assert '<svg class="hero-art"' in home and home.count('class="trace-signal trace-') >= 3
-assert '<h1 class="hero-title"><span class="hero-word">' in home and 'class="motion-toggle"' in home
+assert '<h1 class="hero-title"><span class="hero-word">' in home
+assert all('class="motion-toggle"' not in f.read_text() and 'Reduce decorative motion' not in f.read_text() for f in pages)
+assert '.motion-setting' not in css and '.motion-toggle' not in css
 assert 'class="word-signal" aria-hidden="true"' in home and home.count('class="nav-pill"') == 2
 assert '@keyframes word-decode-signal' in css and 'transform-origin:top right;animation:menu-open-at-trigger' in css
 assert re.search(r'animation:circuit-depth[^;}]*infinite',css)
 assert 'animation-name:circuit-depth-mobile' in css and css.count('linear infinite') >= 3
-assert 'animation-play-state:paused' in css and '@view-transition{navigation:auto}' in css
+assert '@view-transition{navigation:auto}' in css and 'prefers-reduced-motion:reduce' in css
 assert home.count('class="chapter-transition chapter-') >= 3
 assert home.count('class="chapter-traces"') == home.count('class="chapter-transition chapter-')
 assert all('class="route-circuit"' in f.read_text() for f in pages)
