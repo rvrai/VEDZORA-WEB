@@ -15,9 +15,19 @@ class Page(HTMLParser):
         if t=='label': self.labels.add(a.get('for'))
         if t in ('a','link','script','img'): self.refs.extend(a[k] for k in ('href','src') if k in a)
 pages=sorted(root.rglob('*.html'))
-assert len(pages)==8, pages
+blog_live = (root/'blog/author/index.html').is_file()
+assert len(pages)==(9 if blog_live else 8), pages
 blog = (root/'blog/index.html').read_text()
-assert 'No articles published yet' in blog and 'name="robots" content="noindex' in blog
+assert 'name="robots" content="noindex' in blog
+if blog_live:
+    author = (root/'blog/author/index.html').read_text()
+    assert 'data-community="public"' in blog and 'data-community="author"' in author
+    assert 'class="author-workspace" hidden' in author and 'class="author-upload"' in author
+    assert 'name="robots" content="noindex' in author and author.count('data-format=')==11
+    assert 'Photos are compressed to WebP before uploading' in author
+    assert 'blog-ui.mjs' in blog and 'blog-ui.mjs' in author and 'editor.mjs' in author
+else:
+    assert 'No articles published yet' in blog and not (root/'blog-ui.mjs').exists()
 assert all('href="/blog/index.html"' in f.read_text() for f in pages)
 if (root/'sitemap.xml').is_file():
     assert 'https://vedzora.com/blog/' not in (root/'sitemap.xml').read_text()

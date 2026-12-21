@@ -37,8 +37,10 @@ jobs:
         with:
           node-version: '22'
       - run: node --check build.mjs && node --check src/studio.js
-      - run: node --test admin/worker.test.mjs motion.test.mjs service-finder.test.mjs pointer-motion.test.mjs
+      - run: node --test admin/worker.test.mjs motion.test.mjs service-finder.test.mjs pointer-motion.test.mjs blog-ui.test.mjs blog-format.test.mjs
       - run: node build.mjs && python3 check.py
+      - name: Verify opt-in community site without enabling production
+        run: VEDZORA_BLOG_COMMUNITY=1 node build.mjs && python3 check.py
       - name: Build production bundle
         run: |
           node build.mjs --production

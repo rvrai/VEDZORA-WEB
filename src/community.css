@@ -1,0 +1,36 @@
+.community{max-width:76rem}
+.community [hidden]{display:none!important}
+.community-account{margin:.7rem 0 1.2rem}
+.community-status{margin:.6rem 0;color:#c8e2e0}
+.community :is(button,summary,a,input,textarea,select):focus-visible{outline:3px solid #00c896;outline-offset:3px}
+.community :is(h2,h3){margin-top:1.4rem}
+.community :is(label,legend){display:block;margin:.45rem 0;color:#f4f6fa}
+.community :is(input,textarea,select){max-width:100%;font:inherit;color:#fff;background:#071b30;border:1px solid #7997ad;border-radius:.45rem;padding:.6rem .7rem}
+.community :is(input,select){min-height:44px}
+.community textarea{width:100%;resize:vertical}
+.community :is(button,summary){font:inherit;min-height:44px}
+.blog-button,.community summary{display:inline-flex;align-items:center;padding:.48rem .65rem;cursor:pointer;color:#f4f6fa}
+.blog-button{background:#0d2840;border:1px solid #7997ad;border-radius:.5rem;text-align:left}
+.blog-button:hover,.blog-button[aria-pressed=true]{border-color:#00c896;background:#123d41}
+.blog-button:disabled,.blog-button[aria-disabled=true]{opacity:.72;cursor:default}
+.blog-controls,.draft-tools,.draft-picker,.draft-actions{display:flex;gap:.55rem;flex-wrap:wrap;align-items:start;margin:.7rem 0}
+.blog-index,.blog-thread,.blog-replies,.blog-attachments{list-style:none;padding:0;display:grid;gap:.75rem;margin:.85rem 0}
+.blog-replies{margin-left:.75rem;padding-left:.65rem;border-left:2px solid #567285}
+.community-card,.blog-voting,.blog-discussion,.blog-comment,.author-upload{border:1px solid #567285;border-radius:.65rem;background:#0c2236;padding:.85rem;margin-top:.9rem}
+.community-card h2,.blog-voting h2,.blog-discussion h2{margin-top:0}
+.community-card a,.blog-post-body a,.blog-attachments a{text-decoration:underline;text-underline-offset:.2em;color:#f4f6fa;min-height:44px;display:inline-flex;align-items:center}
+.blog-post-body,.draft-preview{overflow-wrap:anywhere}
+.blog-post-body :is(p,li,pre,blockquote,aside),.draft-preview :is(p,li,pre,blockquote,aside){margin:.45rem 0}
+.blog-post-body pre,.draft-preview pre{max-width:100%;overflow:auto;padding:.7rem;background:#061624;border:1px solid #567285;border-radius:.45rem}
+.blog-post-body blockquote,.draft-preview blockquote,.blog-pattern{border-left:3px solid #d4af37;padding:.35rem .7rem}
+.blog-comment-text{white-space:pre-wrap;overflow-wrap:anywhere}
+.blog-byline{font-size:.88rem;color:#b6d1d0;margin-bottom:.3rem}
+.blog-comment-form{margin:.5rem 0}
+.author-workspace fieldset{border:0;margin:0;padding:0;min-width:0}
+.author-workspace input:not([type=file]){width:100%}
+.draft-columns{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.draft-tools .blog-button{white-space:normal}
+.draft-preview{background:#102c42;border:1px solid #567285;border-radius:.55rem;min-height:9rem;padding:.7rem}
+.author-upload>div{margin:.65rem 0}
+.author-upload input{display:block;margin:.35rem 0;min-width:0}
+@media(max-width:700px){.draft-columns{grid-template-columns:1fr}.draft-picker select{width:100%}.blog-post-body :is(h2,h3){overflow-wrap:anywhere}.blog-replies{margin-left:.35rem;padding-left:.35rem}}
