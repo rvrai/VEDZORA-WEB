@@ -85,7 +85,7 @@
 .motion-note{color:#9cf3d5;font-size:.72rem;text-transform:none;letter-spacing:0}
 .motion-toggle[aria-pressed="true"] .motion-note{color:#f2d58a}
 .stage-caption{align-items:center}
-.hero-title span{display:inline-block;max-width:100%;overflow-wrap:anywhere}
+.hero-title .hero-word{position:relative;display:inline-block;max-width:100%;overflow-wrap:anywhere;--word-delay:0s}
 @keyframes circuit-depth{0%,100%{transform:perspective(650px) translateX(-10px) translateY(3px) rotateX(7deg) rotateY(-14deg) rotateZ(-3deg)}25%{transform:perspective(650px) translateY(-9px) rotateX(-5deg) rotateY(3deg) rotateZ(2deg)}50%{transform:perspective(650px) translateX(10px) translateY(2px) rotateX(4deg) rotateY(14deg) rotateZ(3deg)}75%{transform:perspective(650px) translateY(-6px) rotateX(8deg) rotateY(0) rotateZ(-1deg)}}
 @keyframes circuit-depth-mobile{0%,100%{transform:perspective(490px) translateX(-5px) translateY(1px) rotateY(-10deg) rotateZ(-2.4deg)}50%{transform:perspective(490px) translateX(5px) translateY(-6px) rotateY(10deg) rotateZ(2.4deg)}}
 @keyframes travel-current{0%{opacity:0;stroke-dashoffset:1}13%,89%{opacity:.95}100%{opacity:0;stroke-dashoffset:0}}
@@ -96,14 +96,14 @@
  html[data-decor-motion] .trace-secondary{animation:travel-current 4.7s -1.7s linear infinite}
  html[data-decor-motion] .trace-tertiary{animation:travel-current 5.5s -3s linear infinite}
  html[data-decor-motion="paused"] .hero-art,html[data-decor-motion="paused"] .trace-signal{animation-play-state:paused}
- html[data-decor-intro] .hero-title span{animation:word-arrive .46s cubic-bezier(.21,.83,.29,1) both}
- html[data-decor-intro] .hero-title span:nth-child(2){animation-delay:.045s}
- html[data-decor-intro] .hero-title span:nth-child(3){animation-delay:.09s}
- html[data-decor-intro] .hero-title span:nth-child(4){animation-delay:.135s}
- html[data-decor-intro] .hero-title span:nth-child(5){animation-delay:.18s}
- html[data-decor-intro] .hero-title em span:nth-child(1){animation-delay:.225s}
- html[data-decor-intro] .hero-title em span:nth-child(2){animation-delay:.27s}
- html[data-decor-intro] .hero-title em span:nth-child(3){animation-delay:.315s}
+ html[data-decor-intro] .hero-title .hero-word{animation:word-arrive .46s var(--word-delay) cubic-bezier(.21,.83,.29,1) both}
+ html[data-decor-intro] .hero-title .hero-word:nth-child(2){--word-delay:.045s}
+ html[data-decor-intro] .hero-title .hero-word:nth-child(3){--word-delay:.09s}
+ html[data-decor-intro] .hero-title .hero-word:nth-child(4){--word-delay:.135s}
+ html[data-decor-intro] .hero-title .hero-word:nth-child(5){--word-delay:.18s}
+ html[data-decor-intro] .hero-title em .hero-word:nth-child(1){--word-delay:.225s}
+ html[data-decor-intro] .hero-title em .hero-word:nth-child(2){--word-delay:.27s}
+ html[data-decor-intro] .hero-title em .hero-word:nth-child(3){--word-delay:.315s}
  @media(max-width:650px){
   html[data-decor-motion] .hero-art{animation-name:circuit-depth-mobile;animation-duration:12s}
   html[data-decor-motion] .trace-tertiary{animation:none}
@@ -145,3 +145,16 @@ main{position:relative}
  ::view-transition-old(root),::view-transition-new(root){animation-duration:.22s}
  html[data-decor-intro] .route-current{animation:route-current .78s ease-out both}
 }
+
+/* Decoder text is presentation only; the same real H1 words stay in the layout. */
+.word-signal{display:none;position:absolute;inset:0;overflow:hidden;pointer-events:none;font:650 .62em/1.55 ui-monospace,monospace;color:#92ead5;white-space:nowrap}
+@keyframes word-decode-signal{0%{opacity:0;transform:translateX(-.1em)}18%{opacity:.62}45%{opacity:.35;transform:translateX(.14em)}100%{opacity:0;transform:translateX(.2em)}}
+@media(prefers-reduced-motion:no-preference){
+ html[data-decor-intro] .word-signal{display:block;animation:word-decode-signal .37s var(--word-delay) steps(3,end) both}
+}
+.desktop,.mobile nav{isolation:isolate}
+.desktop{position:relative}
+.desktop>a,.mobile nav>a{position:relative;z-index:1}
+.desktop>a:not(.cta),.mobile nav>a:not(.cta){padding-inline:.42rem;border-radius:.45rem}
+.desktop>a[aria-current]:not(.cta),.mobile nav>a[aria-current]:not(.cta){color:var(--white);text-decoration:underline;text-decoration-color:#00c896a6;text-underline-offset:.36em}
+.nav-pill{pointer-events:none;position:absolute;inset:0 auto auto 0;z-index:0;width:0;height:0;opacity:0;border:1px solid #51d7ba52;border-radius:.45rem;background:#1e685956}

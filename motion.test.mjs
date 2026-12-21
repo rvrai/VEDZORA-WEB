@@ -38,3 +38,22 @@ test('storage denial degrades to working in-memory control',()=>{
  const p=page({storageError:true});p.handlers.click();assert.equal(p.data.decorMotion,'paused');
  p.handlers.click();assert.equal(p.data.decorMotion,'playing');
 });
+
+test('navigation pill glides between native links and snaps under reduced motion',()=>{
+ const handlers={},calls=[];
+ const link=(x)=>({matches:()=>true,getBoundingClientRect:()=>({left:x,top:40,width:90,height:44})});
+ const a=link(20),b=link(120);
+ const pill={animate:(frames,opts)=>{calls.push({frames,opts});return {cancel(){}};}};
+ const nav={querySelector:q=>q==='.nav-pill'?pill:a,contains:()=>true,getClientRects:()=>[1],getBoundingClientRect:()=>({left:10,top:40}),addEventListener:(k,f)=>handlers[k]=f,closest:()=>null};
+ const window={matchMedia:()=>({matches:false}),addEventListener(){},getComputedStyle:()=>({transform:'matrix(1, 0, 0, 1, 10, 0)'}) };
+ const document={documentElement:{dataset:{}},querySelector:()=>null,querySelectorAll:()=>[nav]};
+ runInNewContext(script,{window,document});
+ handlers.pointerdown({target:{closest:()=>b}});
+ assert.equal(calls.at(-1).opts.duration,190);
+ assert.equal(calls.at(-1).frames[0].transform,'matrix(1, 0, 0, 1, 10, 0)');
+ assert.equal(calls.at(-1).frames[1].transform,'translate(110px,0px)');
+ window.matchMedia=()=>({matches:true});
+ runInNewContext(script,{window,document});
+ handlers.focusin({target:{closest:()=>b}});
+ assert.equal(calls.at(-1).opts.duration,0);
+});
