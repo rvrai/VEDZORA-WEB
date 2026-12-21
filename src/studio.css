@@ -78,3 +78,21 @@
   .home main .section-head{animation-name:chapter-settle;animation-fill-mode:both;animation-timeline:view();animation-range:entry 0% cover 26%}
  }
 }
+
+/* One frosted capability surface, with shared edges rather than boxed cards. */
+.home-services{position:relative;isolation:isolate}
+.home-services::before{content:"";position:absolute;z-index:-1;pointer-events:none;inset:18% 0 0;background:radial-gradient(ellipse at var(--f89) var(--f34),#1c7f6540 var(--f0),#1768533a var(--f13),#16594c2e var(--f34),#143d411b var(--f55),transparent var(--f89))}
+.home-services .services{--cell-pad:clamp(.92rem,2vw,1.45rem);border:1px solid #8ab7ba4b;border-radius:.9rem;background:#122b3ddd;box-shadow:inset 0 1px #b1ded02f,0 14px 26px #020c1a1f;overflow:hidden}
+@supports(backdrop-filter:blur(8px)){.home-services .services{background:#17384983;backdrop-filter:blur(11px) saturate(1.06)}}
+.home-services .service{grid-template-columns:minmax(0,.9fr) minmax(0,1.4fr) max-content;column-gap:0;padding:0;border:0;border-radius:0;background:none}
+.home-services .service + .service{border-top:1px solid #9dc1c234}
+.home-services .service:last-child{border-bottom:0}
+.home-services .service .tag,.home-services .service h3{padding-inline:var(--cell-pad)}
+.home-services .service p:not(.tag),.home-services .service .textlink{align-self:stretch;display:flex;align-items:center;padding:.78rem var(--cell-pad);border-inline-start:1px solid #9dc1c22b}
+.home-services .service:focus-within{background:#00c8960c}
+@media(max-width:650px){
+ .home-services .service{padding:1rem var(--cell-pad) .8rem}
+ .home-services .service .tag,.home-services .service h3{padding-inline:0}
+ .home-services .service p:not(.tag),.home-services .service .textlink{padding:0;border-inline-start:0}
+ .home-services .service .textlink{display:inline-flex}
+}
