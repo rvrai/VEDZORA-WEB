@@ -53,3 +53,9 @@ test('rejects non-photo uploads by members and has no writes in disabled mode',a
  assert.equal((await adapter.handle(request(template),env,null,p('start',moderator))).status,503);
  assert.equal(objects.size,0);
 });
+
+test('staging limiter has headroom for a full 100 MB upload',()=>{
+ const conf=readFileSync(new URL('../wrangler.community.example.toml',import.meta.url),'utf8');
+ const size=Number(conf.match(/name = "BLOG_WRITE_LIMITER"[^\[]+?limit = (\d+)/)?.[1]);
+ assert.ok(size>=30,'20 parts plus reserve, complete and adjacent draft operations');
+});
