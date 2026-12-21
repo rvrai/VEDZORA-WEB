@@ -45,4 +45,3 @@ function result(source,blob,width,height) {
  const stem=(source.name??'photo').replace(/\.[^.]+$/,'').replace(/[^a-z0-9 _-]/gi,'-').trim().slice(0,125)||'photo';
  return {blob,name:stem+'.webp',width,height};
 }
-
