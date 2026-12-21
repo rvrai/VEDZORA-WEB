@@ -36,5 +36,14 @@ js=(root/'studio.js').read_text()
 assert 'encodeURIComponent' in js and 'rvr@vedzora.com' in js and '.innerHTML' not in js
 assert 'frame-ancestors' in (root/'_headers').read_text()
 assert ('noindex' in (root/'index.html').read_text()) == ('Disallow: /' in (root/'robots.txt').read_text())
-assert (root/'assets/vedzora-mark.svg').is_file()
+monogram = root/'assets/vedzora-wire-monogram.webp'
+favicon = root/'assets/vedzora-favicon.png'
+assert monogram.read_bytes()[:4] == b'RIFF' and monogram.read_bytes()[8:12] == b'WEBP'
+assert favicon.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+assert not (root/'assets/vedzora-mark.svg').exists()
+for page in pages:
+    html = page.read_text()
+    assert html.count('aria-label="Vedzora home"') == 2, page
+    assert html.count('src="/assets/vedzora-wire-monogram.webp"') == 2, page
+    assert 'rel="icon" type="image/png" sizes="64x64" href="/assets/vedzora-favicon.png"' in html, page
 print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')
