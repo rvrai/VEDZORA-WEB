@@ -1,6 +1,8 @@
 // Native email auth is disabled by default. Firebase Auth alone handles passwords and built-in email action links.
 const routePrefix='/blog/auth/';
 const cookieName='__Host-vedzora-blog';
+const refreshName='__Host-vedzora-blog-refresh';
+const randomSessionToken=()=>asHex(crypto.getRandomValues(new Uint8Array(32)));
 const sessionPattern=/^[a-f0-9]{64}$/;
 const enc=new TextEncoder();
 const asHex=bytes=>[...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');
@@ -31,14 +33,22 @@ const strictOrigin=(req,env)=>{
  return url.protocol==='https:'&&origin===url.origin&&
   (!env.BLOG_PUBLIC_ORIGIN||env.BLOG_PUBLIC_ORIGIN===url.origin)&&(!from||from==='same-origin');
 };
-function cookie(req){
- const found=(req.headers.get('Cookie')??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(cookieName+'='));
+function cookie(req,name=cookieName){
+ const found=(req.headers.get('Cookie')??'').split(';').map(x=>x.trim()).filter(x=>x.startsWith(name+'='));
  if(found.length!==1)return null;
- const token=found[0].slice(cookieName.length+1);
+ const token=found[0].slice(name.length+1);
  return sessionPattern.test(token)?token:null;
 }
-const cookieHeader=(token,seconds)=>cookieName+'='+token+'; Max-Age='+seconds+'; Path=/; Secure; HttpOnly; SameSite=Lax';
-const clearHeader=()=>cookieHeader('',0)+'; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
+const cookieHeader=(name,token,seconds)=>name+'='+token+'; Max-Age='+seconds+'; Path=/; Secure; HttpOnly; SameSite=Lax';
+const clearHeader=name=>cookieHeader(name,'',0)+'; Expires=Thu, 01 Jan 1970 00:00:00 GMT';
+const withCookies=(result,cookies)=>{for(const item of cookies)result.headers.append('Set-Cookie',item);return result;};
+const grant=(at,rt,access,refresh)=>[
+ cookieHeader(cookieName,at,access),cookieHeader(refreshName,rt,refresh)
+];
+const clearPair=()=>[clearHeader(cookieName),clearHeader(refreshName)];
+const nowSec=()=>Math.floor(Date.now()/1000);
+const accessLife=env=>numberIn(env.BLOG_AUTH_ACCESS_SECONDS,900,300,3600);
+const refreshLife=env=>numberIn(env.BLOG_AUTH_SESSION_SECONDS,28800,900,86400);
 function numberIn(value,fallback,min,max){
  return typeof value==='string'&&/^\d{1,7}$/.test(value)?Math.min(max,Math.max(min,Number(value))):fallback;
 }
@@ -65,11 +75,14 @@ async function body(req){
   return data;
  }catch(e){if(e?.status)throw e;issue(400,'Invalid request.');}
 }
-async function enforceLimits(req,env,email){
+async function enforceLimits(req,env,email,action){
  const ip=req.headers.get('CF-Connecting-IP')??'';
  if(!env.BLOG_AUTH_LIMITER?.limit||!ip||ip.length>45||!/^[0-9a-f:.]+$/i.test(ip))issue(503,'Registration and sign-in are temporarily unavailable.');
  const keys=await Promise.all([digest('blog-auth:ip:'+ip),digest('blog-auth:email:'+email)]);
- const result=await Promise.all(keys.map(key=>env.BLOG_AUTH_LIMITER.limit({key})));
+ const result=await Promise.all([
+  ...keys.map(key=>env.BLOG_AUTH_LIMITER.limit({key})),
+  ...(action==='login'&&env.BLOG_LOGIN_LIMITER?.limit?keys.map(key=>env.BLOG_LOGIN_LIMITER.limit({key})):[])
+ ]);
  if(result.some(x=>!x?.success))issue(429,'Too many attempts. Try again later.');
 }
 async function reserveEmail(env){
@@ -138,39 +151,62 @@ async function passwordUser(env,fields,fetcher){
 }
 async function newSession(req,env,id){
  if(!env.DB?.batch)issue(503,'Registration and sign-in are temporarily unavailable.');
- const max=numberIn(env.BLOG_AUTH_SESSION_SECONDS,28800,900,86400);
- const token=asHex(crypto.getRandomValues(new Uint8Array(32))),hash=await digest(token);
- const prior=cookie(req),priorHash=prior?await digest(prior):null;
- const expires=Math.floor(Date.now()/1000)+max;
- const now=Math.floor(Date.now()/1000);
+ const max=refreshLife(env),access=Math.min(accessLife(env),max), now=nowSec();
+ const token=randomSessionToken(),refresh=randomSessionToken(),hash=await digest(token);
+ const prior=cookie(req),priorRefresh=cookie(req,refreshName);
+ const [priorHash,priorRefreshHash,refreshHash]=await Promise.all([prior?digest(prior):'',priorRefresh?digest(priorRefresh):'',digest(refresh)]);
  const batch=[
-  statement(env,'DELETE FROM blog_email_sessions WHERE token_hash=?',priorHash??''),
-  statement(env,`INSERT INTO blog_email_sessions(token_hash,issuer,subject,email,created_at,expires_at) VALUES(?,?,?,?,?,?)`,hash,id.issuer,id.subject,id.email,now,expires),
+  statement(env,'DELETE FROM blog_email_sessions WHERE token_hash=? OR refresh_hash=? OR previous_refresh_hash=?',priorHash,priorRefreshHash,priorRefreshHash),
+  statement(env,`INSERT INTO blog_email_sessions(token_hash,issuer,subject,email,created_at,expires_at,refresh_hash,refresh_expires_at)
+   VALUES(?,?,?,?,?,?,?,?)`,hash,id.issuer,id.subject,id.email,now,now+access,refreshHash,now+max),
   statement(env,`DELETE FROM blog_email_sessions WHERE token_hash IN(
-    SELECT token_hash FROM blog_email_sessions WHERE expires_at<=? ORDER BY expires_at LIMIT 40
+    SELECT token_hash FROM blog_email_sessions WHERE COALESCE(refresh_expires_at,expires_at)<=? ORDER BY expires_at LIMIT 40
    )`,now),
   statement(env,`DELETE FROM blog_email_sessions WHERE token_hash IN(
-    SELECT token_hash FROM blog_email_sessions WHERE issuer=? AND subject=? AND token_hash<>? ORDER BY expires_at DESC,token_hash LIMIT -1 OFFSET 4
+    SELECT token_hash FROM blog_email_sessions WHERE issuer=? AND subject=? AND token_hash<>? ORDER BY COALESCE(refresh_expires_at,expires_at) DESC,token_hash LIMIT -1 OFFSET 4
    )`,id.issuer,id.subject,hash)
  ];
  await env.DB.batch(batch);
- return cookieHeader(token,max);
+ return grant(token,refresh,access,max);
+}
+async function refreshSession(req,env){
+ const previous=cookie(req,refreshName);
+ if(!previous)issue(401,'Sign in again.');
+ await enforceLimits(req,env,'refresh:'+previous,'refresh');
+ const previousHash=await digest(previous),now=nowSec(),issuer=emailAuthIssuer(env);
+ if(!issuer)issue(503,'Registration and sign-in are temporarily unavailable.');
+ const token=randomSessionToken(),refresh=randomSessionToken();
+ const [hash,refreshHash]=await Promise.all([digest(token),digest(refresh)]);
+ // Atomic compare-and-swap: a refresh credential can succeed only once.
+ const row=await first(env,`UPDATE blog_email_sessions
+   SET token_hash=?,previous_refresh_hash=refresh_hash,refresh_hash=?,expires_at=MIN(refresh_expires_at,?)
+   WHERE refresh_hash=? AND refresh_expires_at>? AND issuer=?
+   RETURNING expires_at,refresh_expires_at`,hash,refreshHash,now+accessLife(env),previousHash,now,issuer);
+ if(!row)issue(401,'Sign in again.');
+ return grant(token,refresh,row.expires_at-now,row.refresh_expires_at-now);
+}
+async function revoke(req,env){
+ const token=cookie(req),refresh=cookie(req,refreshName);
+ if(!token&&!refresh)return;
+ await enforceLimits(req,env,'logout:'+(refresh??token),'logout');
+ const [a,b]=await Promise.all([token?digest(token):'',refresh?digest(refresh):'']);
+ await run(env,'DELETE FROM blog_email_sessions WHERE token_hash=? OR refresh_hash=? OR previous_refresh_hash=?',a,b,b);
 }
 export function isEmailBlogAuthPath(path){return path==='/blog/auth'||path.startsWith(routePrefix);}
 export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
  const path=new URL(req.url).pathname;
  const action=path.startsWith(routePrefix)?path.slice(routePrefix.length):'';
  try{
-  if(!open(env)||!['signup','resend','login','logout'].includes(action))issue(404,'Not found.');
+  if(!open(env)||!['signup','resend','login','logout','refresh'].includes(action))issue(404,'Not found.');
   if(req.method!=='POST')return response({error:'Method not allowed.'},405,{Allow:'POST'});
   if(!strictOrigin(req,env))issue(403,'Invalid origin.');
   if(!env.DB)issue(503,'Registration and sign-in are temporarily unavailable.');
   if(action==='logout'){
-   try{
-    const token=cookie(req);
-    if(token)await run(env,'DELETE FROM blog_email_sessions WHERE token_hash=?',await digest(token));
-    return response({ok:true},200,{'Set-Cookie':clearHeader()});
-   }catch{return response({error:'Unable to revoke this session. Try again.'},503);}
+   await revoke(req,env);
+   return withCookies(response({ok:true}),clearPair());
+  }
+  if(action==='refresh'){
+   return withCookies(response({ok:true}),await refreshSession(req,env));
   }
   if(!firebaseProject(env)||!providerKey(env))issue(503,'Registration and sign-in are temporarily unavailable.');
   const data=await body(req);
@@ -181,7 +217,7 @@ export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
      (action==='signup'?[...password].length<12:password.length===0))
    issue(400,action==='signup'?'Use at least 12 characters and at most 72 UTF-8 bytes.':'Enter a valid password.');
   const fields={email,password};
-  await enforceLimits(req,env,email);
+  await enforceLimits(req,env,email,action);
   if(action==='signup'){
    await signUp(req,env,fields,fetcher);
    return response({ok:true,next:'check_email'},202);
@@ -193,7 +229,7 @@ export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
    return response({ok:true,next:'check_email'},202);
   }
   if(!user.email_verified)return response({error:'Verify your email before signing in.',code:'email_not_verified'},403);
-  return response({ok:true},200,{'Set-Cookie':await newSession(req,env,user)});
+  return withCookies(response({ok:true}),await newSession(req,env,user));
  }catch(e){
   const status=Number.isInteger(e?.status)&&e.status>=400&&e.status<600?e.status:503;
   return response({error:status===503?'Registration and sign-in are temporarily unavailable.':e.message},status);

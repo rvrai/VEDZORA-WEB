@@ -9,3 +9,10 @@ The regular marketing deployment deliberately does not enable blog accounts. The
 5. Submit the verified staging result before production activation. The default public Worker workflow deploys only static assets; publishing the code does not automatically create provider accounts, change Gmail DNS, send signup email, or enable a new service.
 
 Uploads use preliminary safeguards, not a guarantee against hidden code or steganography. The browser decodes and re-encodes the image; the server accepts validated static WebP at up to 5,000,000 bytes (max 1600px per side), rejects unrecognized chunks, metadata and appended data. Nonphotos are downloadable as binary with a no-sniff header. Review queues support manual removal; pending/abandoned items reserve space until removal.
+
+## Request safety in the staging configuration
+
+- Authentication has separate IP/email throttles and a stricter login bucket. Public API traffic is throttled by IP before DB reads; verified reads and writes are also limited by identity. Uploads use a separate bucket to fit a legitimate 20-part admin file. Cloudflare rate-limit bindings are per-location, best effort, not global quotas; the email UTC-day cap is atomically tracked in D1.
+- App access sessions are short-lived (15 minutes by default). Independent refresh credentials are Secure, HttpOnly and SameSite, stored only as hashes, rotate once atomically, and retain a fixed eight-hour absolute limit by default. Logout revokes the family; neither Firebase access nor Firebase refresh tokens are exposed to the app browser.
+- Draft edits compare revision before applying. Duplicate requests cannot reserve another attachment with the same request key. Same-content draft/comment bursts are collapsed within a short server-side window. Untrusted post text is escaped by the shared renderer; code is displayed, never run.
+- Cloudflare staging requires migrations 0001–0007, the precise HTTPS origin, and API-IP, read, write, upload, auth and login limiter bindings from the example.

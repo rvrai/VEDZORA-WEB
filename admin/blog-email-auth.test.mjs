@@ -12,7 +12,7 @@ const token={idToken:'provider-opaque-token',refreshToken:'not-to-be-forwarded',
 const lookup={users:[{localId:uid,email,emailVerified:true}]};
 const rejection=(message)=>Response.json({error:{message}},{status:400});
 function mock(){
- const db=new DatabaseSync(':memory:');db.exec(schema);
+ const db=new DatabaseSync(':memory:');db.exec(schema);db.exec(readFileSync(new URL('./migrations/0006_blog_session_refresh.sql',import.meta.url),'utf8'));
  const env={BLOG_ENABLED:'on',BLOG_NATIVE_AUTH_ENABLED:'on',BLOG_PUBLIC_ORIGIN:site,BLOG_FIREBASE_PROJECT_ID:project,
   BLOG_FIREBASE_API_KEY:'AIza'+'a'.repeat(35),
   BLOG_AUTH_LIMITER:{async limit({key}){assert.match(key,/^[a-f0-9]{64}$/);return {success:true};}},
@@ -120,4 +120,37 @@ test('opaque app cookie is rotated, revoked at logout and rejected after expiry'
  const expired=await h.call('login',{email,password}),now=Math.floor(Date.now()/1000);
  h.db.prepare('UPDATE blog_email_sessions SET created_at=?,expires_at=?').run(now-20,now-1);
  assert.equal((await h.verifier(cookie(expired.set))).status,401);
+});
+
+const pairHeader=s=>[...(s||'').matchAll(/(__Host-vedzora-blog(?:-refresh)?=[a-f0-9]{64})/g)].map(m=>m[1]).join('; ');
+test('separate opaque access and refresh cookies; one rotation wins and logout revokes the family',async()=>{
+ const h=mock(),first=await h.call('login',{email,password});
+ assert.equal(first.status,200);
+ const original=pairHeader(first.set);assert.equal(original.split('; ').length,2);
+ assert.match(first.set,/HttpOnly/);assert.match(first.set,/SameSite=Lax/);
+ const row=h.db.prepare('SELECT * FROM blog_email_sessions').get();
+ assert.ok(row.refresh_expires_at>row.expires_at);
+ assert.ok(!original.includes(row.refresh_hash));assert.ok(!original.includes(row.token_hash));
+ assert.equal((await h.call('refresh',{}, {cookie:original,origin:'https://example.test'})).status,403);
+ assert.equal((await h.call('refresh',{}, {cookie:cookie(first.set)})).status,401);
+ assert.equal((await h.verifier(original)).status,200);
+ h.db.prepare('UPDATE blog_email_sessions SET created_at=0, expires_at=1').run();
+ assert.equal((await h.verifier(original)).status,401);
+ const results=await Promise.all([h.call('refresh',{}, {cookie:original}),h.call('refresh',{}, {cookie:original})]);
+ const accepted=results.find(r=>r.status===200);assert.equal(results.filter(r=>r.status===200).length,1);
+ assert.equal(results.find(r=>r.status!==200)?.status,401);
+ const rotated=pairHeader(accepted.set);assert.notEqual(rotated,original);assert.equal((await h.verifier(rotated)).status,200);
+ const changed=h.db.prepare('SELECT * FROM blog_email_sessions').get();
+ assert.equal(changed.refresh_expires_at,row.refresh_expires_at);
+ assert.equal((await h.verifier(original)).status,401);
+ const signOut=await h.call('logout',{}, {cookie:original});
+ assert.equal(signOut.status,200);assert.match(signOut.set,/__Host-vedzora-blog-refresh=; Max-Age=0/);
+ assert.equal((await h.verifier(rotated)).status,401);
+ assert.equal((await h.call('refresh',{}, {cookie:rotated})).status,401);
+ assert.deepEqual(h.calls.map(c=>c[0]),['accounts:signInWithPassword','accounts:lookup']);
+});
+test('strict login limiter blocks before Firebase credentials are submitted',async()=>{
+ const h=mock();
+ const limited=await h.call('login',{email,password},{overrides:{BLOG_LOGIN_LIMITER:{limit:async()=>({success:false})}}});
+ assert.equal(limited.status,429);assert.equal(h.calls.length,0);
 });

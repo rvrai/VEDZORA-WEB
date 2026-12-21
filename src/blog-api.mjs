@@ -1,25 +1,73 @@
 const queueName=type=>{if(['posts','comments','attachments'].includes(type))return type;throw new TypeError('Invalid queue');};
 const PREFIX='/blog/api';
+const draftRevision=revision=>Number.isSafeInteger(revision)&&revision>0?{revision}:{};
 const ID=/^[A-Za-z0-9_-]{1,128}$/;
 export const safeId=(value)=>typeof value==='string'&&ID.test(value)?value:null;
 export const safeSlug=(value)=>typeof value==='string'&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(value)&&value.length<=100?value:null;
 export class BlogError extends Error { constructor(status,message){super(message);this.status=status;} }
+export function retryAfterText(raw,now=Date.now()){
+ if(typeof raw!=='string'||!raw.trim())return '';
+ const value=raw.trim();
+ const seconds=/^\d{1,7}$/.test(value)?Number(value):Math.ceil((Date.parse(value)-now)/1000);
+ if(!Number.isFinite(seconds)||seconds<=0)return '';
+ if(seconds>=3600){const hours=Math.ceil(seconds/3600);return 'Try again in about '+hours+(hours===1?' hour.':' hours.');}
+ if(seconds>=60){const minutes=Math.ceil(seconds/60);return 'Try again in about '+minutes+(minutes===1?' minute.':' minutes.');}
+ return 'Try again in '+seconds+(seconds===1?' second.':' seconds.');
+}
 const messages={401:'Sign in first.',403:'Your account does not have access to this action.',404:'Not available.',409:'This has changed. Refresh and try again.',413:'This file is too large.',415:'That file type is not supported.',429:'Too many requests. Try again in a moment.'};
 export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
- const request=async(path,{method='GET',data,part,signal}={})=>{
+ let refreshFlight=null,sessionProbe=null,epoch=0,cycle=0,lastRefreshError=null;
+ const errorFor=(response)=>{
+   const wait=response.status===429?retryAfterText(response.headers?.get('Retry-After')):'';
+   return new BlogError(response.status,wait?'Too many requests. '+wait:messages[response.status]||'The blog could not complete that request. Try again.');
+ };
+ const refresh=()=>{
+   if(refreshFlight)return refreshFlight;
+   refreshFlight=(async()=>{
+     const headers={Accept:'application/json','Content-Type':'application/json'};
+     const result=await fetcher('/blog/auth/refresh',{method:'POST',body:'{}',headers,credentials:'same-origin',cache:'no-store',redirect:'error'});
+     if(result.status===429)throw errorFor(result);
+     if(!result.ok)return false;
+     const value=await result.json();
+     if(value?.ok!==true)return false;
+     epoch++;
+     return true;
+   })().then(renewed=>{lastRefreshError=null;return renewed;},error=>{lastRefreshError=error;throw error;}).finally(()=>{cycle++;refreshFlight=null;});
+   return refreshFlight;
+ };
+ const request=async(path,{method='GET',data,part,signal,allowRefresh=true}={})=>{
    const headers={'Accept':'application/json'};
    let body;
    if(part){body=part;headers['Content-Type']='application/octet-stream';}
    else if(data!==undefined){body=JSON.stringify(data);headers['Content-Type']='application/json';}
-   const result=await fetcher(PREFIX+path,{method,body,headers,signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
-   if(!result.ok) throw new BlogError(result.status,messages[result.status]||'The blog could not complete that request. Try again.');
+   const send=()=>fetcher(PREFIX+path,{method,body,headers,signal,credentials:'same-origin',cache:'no-store',redirect:'error'});
+   const requestEpoch=epoch, requestCycle=cycle;
+   let result=await send();
+   if(allowRefresh&&result.status===401&&!signal?.aborted){
+     let renewed=requestEpoch!==epoch;
+     if(!renewed){
+       if(requestCycle!==cycle){if(lastRefreshError?.status===429)throw lastRefreshError;}
+       else try{renewed=await refresh();}catch(error){if(error?.status===429)throw error;}
+     }
+     // A single retry is safe here: the worker rejects 401 before any mutation.
+     if(renewed&&!signal?.aborted)result=await send();
+   }
+   if(!result.ok)throw errorFor(result);
    return result.status===204 ? null : result.json();
+ };
+ const session=async()=>{
+   const first=await request('/session',{allowRefresh:false});
+   if(first?.user!==null)return first;
+   sessionProbe??=refresh().then(renewed=>({renewed})).catch(error=>({renewed:false,throttled:error?.status===429?error.message:null}));
+   const result=await sessionProbe;
+   if(result.renewed)return request('/session',{allowRefresh:false});
+   return result.throttled?{...first,refreshThrottledMessage:result.throttled}:first;
  };
  const id=(input)=>{if(!safeId(input))throw new BlogError(400,'Invalid item.');return encodeURIComponent(input);};
  const slug=(input)=>{if(!safeSlug(input))throw new BlogError(400,'Invalid article.');return encodeURIComponent(input);};
  const cursor=(c)=>typeof c==='string'&&c.length&&c.length<=1024?'?cursor='+encodeURIComponent(c):'';
  return {
-  session:()=>request('/session'),
+  session,
   moderation:(type)=>request('/moderation/'+queueName(type)),
   moderate:(type,item,status)=>request('/moderation/'+queueName(type)+'/'+id(item),{method:'PATCH',data:{status}}),
   posts:(c)=>request('/posts'+cursor(c)),
@@ -29,8 +77,8 @@ export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
   comment:(post,body,parent)=>request('/posts/'+id(post)+'/comments',{method:'POST',data:parent?{body,parent_id:id(parent)}:{body}}),
   drafts:(c)=>request('/drafts'+cursor(c)),
   draft:(post)=>request('/drafts/'+id(post)),
-  save:(post,data)=>post?request('/drafts/'+id(post),{method:'PATCH',data}):request('/drafts',{method:'POST',data}),
-  submit:(post)=>request('/drafts/'+id(post)+'/submit',{method:'POST'}),
+  save:(post,data,revision)=>post?request('/drafts/'+id(post),{method:'PATCH',data:{...data,...draftRevision(revision)}}):request('/drafts',{method:'POST',data}),
+  submit:(post,revision)=>request('/drafts/'+id(post)+'/submit',{method:'POST',data:draftRevision(revision)}),
   beginAttachment:(post,data)=>request('/drafts/'+id(post)+'/attachments',{method:'POST',data}),
   putPart:(post,attach,number,part)=>request('/drafts/'+id(post)+'/attachments/'+id(attach)+'/parts/'+id(String(number)),{method:'PUT',part}),
   finishAttachment:(post,attach)=>request('/drafts/'+id(post)+'/attachments/'+id(attach)+'/complete',{method:'POST'})
@@ -61,7 +109,9 @@ export function uploadLimits(session) {
 export const validUpload=(file,limits)=>Boolean(limits&&file?.size>0&&file.size<=limits.maxBytes&&limits.types.includes(file.type)&&
   limits.ext.some(ext=>file.name.toLowerCase().endsWith(ext)));
 export async function uploadAttachment(api,post,file,photo,onProgress=()=>{}) {
- const meta=await api.beginAttachment(post,{name:file.name,mime:file.type,size:file.size,photo:photo===true});
+ const requestKey=globalThis.crypto?.randomUUID?.();
+ if(!requestKey)throw new Error('Secure upload requests are not available in this browser.');
+ const meta=await api.beginAttachment(post,{name:file.name,mime:file.type,size:file.size,photo:photo===true,request_key:requestKey});
  const attachment=safeId(meta?.attachment_id), partSize=meta?.part_size, count=meta?.parts;
  if(!attachment||!Number.isSafeInteger(partSize)||partSize<1||partSize>5*1024*1024||
    !Number.isSafeInteger(count)||count!==Math.ceil(file.size/partSize)||count>125) throw new Error('Upload could not be started.');

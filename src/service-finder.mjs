@@ -38,7 +38,9 @@ export function writeShortlist(storage, ids) {
 }
 export async function loadServiceIndex(fetcher, signal) {
   const response = await fetcher('/service-index.json', {headers:{Accept:'application/json'}, signal});
-  if (!response.ok) throw new Error('Service index unavailable');
+  if (!response.ok) {
+    const error = new Error('Service index unavailable'); error.status = response.status; throw error;
+  }
   return validateIndex(await response.json());
 }
 function heartIcon(document) {
@@ -164,21 +166,23 @@ export function initFinder(document, browser) {
       const controller = new browser.AbortController();
       const timeout = browser.setTimeout(() => controller.abort(), 8000);
       action.textContent = 'Loading…';
-      button.setAttribute('aria-disabled','true');
-      shortlist.setAttribute('aria-disabled','true');
+      const shouldRestore = document.activeElement === action;
+      button.disabled = true;
+      shortlist.disabled = true;
       results.setAttribute('aria-busy','true');
       skeleton.hidden = false;
       feedback.textContent = 'Loading service search.';
       try { index = await loadServiceIndex(browser.fetch.bind(browser),controller.signal); }
-      catch {
-        feedback.textContent = 'Search is unavailable. Use Browse all services below, or try again.';
+      catch (error) {
+        feedback.textContent = error.status === 429 ? 'Search is temporarily rate limited. Please try later or use Browse all services below.' : 'Search is unavailable. Use Browse all services below, or try again.';
         return;
       } finally {
         browser.clearTimeout(timeout);
         pending = false;
         button.textContent = 'Find services';
-        button.removeAttribute('aria-disabled');
-        shortlist.removeAttribute('aria-disabled');
+        button.disabled = false;
+        shortlist.disabled = false;
+        if (shouldRestore && document.activeElement === document.body) action.focus();
         updateCount();
         results.removeAttribute('aria-busy');
         skeleton.hidden = true;

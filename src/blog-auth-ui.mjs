@@ -1,3 +1,4 @@
+import {retryAfterText} from './blog-api.mjs';
 const endpoints=Object.freeze({signup:'/blog/auth/signup',login:'/blog/auth/login',logout:'/blog/auth/logout'});
 const passwordMaxBytes=72;
 export function authPayload(mode,fields){
@@ -30,7 +31,10 @@ export function createBlogAuthApi(fetcher=globalThis.fetch?.bind(globalThis)){
   }catch{throw Error(authErrorMessage(mode,503));}
   let result;
   try{result=await response.json();}catch{result=null;}
-  if(!response.ok)throw Error(authErrorMessage(mode,response.status,result?.code??result?.error));
+  if(!response.ok){
+   const wait=response.status===429?retryAfterText(response.headers?.get('Retry-After')):'';
+   throw Error(wait?'Too many attempts. '+wait:authErrorMessage(mode,response.status,result?.code??result?.error));
+  }
   if(result?.ok!==true||(mode==='signup'&&result.next!=='check_email'))throw Error(authErrorMessage(mode,503));
   return {ok:true};
  };

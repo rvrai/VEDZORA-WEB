@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {createBlogApi,safeId,safeSlug,threadComments,uploadLimits,sourcePhoto,approvedPhoto,validUpload,uploadAttachment} from './src/blog-api.mjs';
+import {createBlogApi,safeId,safeSlug,threadComments,uploadLimits,sourcePhoto,approvedPhoto,validUpload,uploadAttachment,retryAfterText} from './src/blog-api.mjs';
 
 test('public client uses the fixed same-origin endpoint and rejects unsafe selectors',async()=>{
  const calls=[];
@@ -43,9 +43,12 @@ test('upload uses zero-based exact chunks and never completes after a failed par
  const putPart=async(p,a,n,part)=>records.push([n,part.size]);
  const backend={beginAttachment,finishAttachment,putPart};
  assert.deepEqual(await uploadAttachment(backend,'post',data,true,(done,total)=>records.push(['progress',done,total])),{attachment:{id:'a'}});
- assert.deepEqual(records, [['start',{name:'optimized.webp',mime:'image/webp',size:11,photo:true}],[0,5],['progress',5,11],[1,5],['progress',10,11],[2,1],['progress',11,11],['finish']]);
+ const key=records[0][1].request_key;
+ assert.match(key,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+ assert.deepEqual(records, [['start',{name:'optimized.webp',mime:'image/webp',size:11,photo:true,request_key:key}],[0,5],['progress',5,11],[1,5],['progress',10,11],[2,1],['progress',11,11],['finish']]);
  records.length=0;
  await assert.rejects(uploadAttachment({...backend,putPart:async()=>{throw Error('bad part');}},'post',data,true));
+ assert.notEqual(records[0][1].request_key,key);
  assert.equal(records.some(x=>x[0]==='finish'),false);
 });
 import {authPayload,authErrorMessage,createBlogAuthApi,mountBlogAuth} from './src/blog-auth-ui.mjs';
@@ -102,4 +105,92 @@ test('signup returns to first-party login and focuses link instructions instead 
  await login.form.listeners.get('submit')({preventDefault(){}});
  assert.equal(login.secret.value,'');assert.equal(completions,1);
  assert.deepEqual(calls.map(([mode])=>mode),['signup','login','login']);
+});
+
+test('concurrent authenticated 401s share one same-origin cookie refresh and each retry at most once',async()=>{
+ let completeRefresh,refreshCalls=0,refreshDone=false,requestCalls=0;
+ const api=createBlogApi(async(url,opts)=>{
+  if(url==='/blog/auth/refresh'){
+   refreshCalls++;assert.equal(opts.credentials,'same-origin');assert.equal(opts.body,'{}');assert.equal(opts.redirect,'error');
+   return new Promise(resolve=>completeRefresh=()=>{refreshDone=true;resolve(new Response('{"ok":true}'));});
+  }
+  requestCalls++;
+  assert.equal(url,'/blog/api/posts/p1/vote');
+  assert.deepEqual(JSON.parse(opts.body),{value:1});
+  return new Response('{"value":1}',{status:refreshDone?200:401});
+ });
+ const first=api.vote('p1',1),second=api.vote('p1',1);
+ await new Promise(setImmediate);
+ assert.equal(refreshCalls,1);assert.equal(requestCalls,2);completeRefresh();
+ assert.deepEqual(await Promise.all([first,second]),[{value:1},{value:1}]);
+ assert.equal(requestCalls,4);
+ const seen=[];
+ const expired=createBlogApi(async url=>{seen.push(url);return new Response('{"ok":true}',{status:url.endsWith('/refresh')?200:401});});
+ await assert.rejects(expired.vote('p1',-1),error=>error.status===401);
+ assert.deepEqual(seen,['/blog/api/posts/p1/vote','/blog/auth/refresh','/blog/api/posts/p1/vote']);
+});
+test('a null session attempts one refresh; anonymous 401 does not become a page error',async()=>{
+ let refreshes=0;
+ const anon=createBlogApi(async url=>{
+  if(url.endsWith('/refresh')){refreshes++;return new Response('{}',{status:401});}
+  return new Response('{"user":null}');
+ });
+ assert.deepEqual(await anon.session(),{user:null});assert.deepEqual(await anon.session(),{user:null});assert.equal(refreshes,1);
+ let sessionChecks=0;
+ const verified=createBlogApi(async url=>url.endsWith('/refresh')?new Response('{"ok":true}'):new Response(++sessionChecks===1?'{"user":null}':'{"user":{"id":"a"}}'));
+ assert.deepEqual(await verified.session(),{user:{id:'a'}});assert.equal(sessionChecks,2);
+});
+test('neither 429 nor a network failure wakes refresh or repeats a mutation',async()=>{
+ let calls=0;
+ const slow=createBlogApi(async()=>{calls++;return new Response('{}',{status:429,headers:{'Retry-After':'65'}});});
+ await assert.rejects(slow.vote('p1',1),error=>error.status===429&&error.message.includes('2 minutes'));assert.equal(calls,1);
+ calls=0;const offline=createBlogApi(async()=>{calls++;throw Error('network');});
+ await assert.rejects(offline.comment('p1','comment'),/network/);assert.equal(calls,1);
+ const trace=[];const refreshLimited=createBlogApi(async url=>{trace.push(url);return new Response('{}',url.endsWith('/refresh')?{status:429,headers:{'Retry-After':'6'}}:{status:401});});
+ await assert.rejects(refreshLimited.vote('p1',1),e=>e.status===429&&/6 seconds/.test(e.message));
+ assert.deepEqual(trace,['/blog/api/posts/p1/vote','/blog/auth/refresh']);
+ assert.equal(retryAfterText('Wed, 21 Oct 2015 07:28:00 GMT',Date.parse('Wed, 21 Oct 2015 07:27:00 GMT')),'Try again in about 1 minute.');
+ assert.equal(retryAfterText('malformed'),'');
+});
+
+test('editing and submitting an existing draft echoes only a positive safe saved revision',async()=>{
+ const captured=[];
+ const api=createBlogApi(async(url,opts)=>{captured.push([url,opts.method,JSON.parse(opts.body)]);return new Response('{"post":{"revision":8}}');});
+ const data={title:'Title',body:'Body',excerpt:''};
+ await api.save('draft_1',data,7);await api.submit('draft_1',8);await api.save('draft_1',data,undefined);await api.submit('draft_1',0);
+ assert.deepEqual(captured,[
+  ['/blog/api/drafts/draft_1','PATCH',{...data,revision:7}], ['/blog/api/drafts/draft_1/submit','POST',{revision:8}],
+  ['/blog/api/drafts/draft_1','PATCH',data], ['/blog/api/drafts/draft_1/submit','POST',{}]
+ ]);
+});
+test('a late 401 from the same batch does not start another failed refresh',async()=>{
+ let first,second,refCount=0;
+ const api=createBlogApi(url=>{
+  if(url.endsWith('/refresh')){refCount++;return Promise.resolve(new Response('{}',{status:429,headers:{'Retry-After':'10'}}));}
+  if(!first)return new Promise(resolve=>first=resolve);
+  return new Promise(resolve=>second=resolve);
+ });
+ const a=api.vote('p',1),b=api.vote('p',-1);
+ const firstCheck=assert.rejects(a,error=>error.status===429);
+ const secondCheck=assert.rejects(b,error=>error.status===429);
+ first(new Response('{}',{status:401}));await firstCheck;
+ second(new Response('{}',{status:401}));await secondCheck;
+ assert.equal(refCount,1);
+});
+
+test('reserving an attachment resends the same request key after the single authenticated retry',async()=>{
+ const starts=[],data=new Blob(['photo'],{type:'image/webp'});
+ Object.defineProperty(data,'name',{value:'photo.webp'});
+ const api=createBlogApi(async(url,req)=>{
+  if(url==='/blog/auth/refresh')return new Response('{"ok":true}');
+  if(url.endsWith('/attachments')){
+   starts.push(JSON.parse(req.body));
+   return starts.length===1?new Response('{}',{status:401}):new Response('{"attachment_id":"one","part_size":5,"parts":1}');
+  }
+  if(url.endsWith('/complete'))return new Response('{"attachment":{"id":"one"}}');
+  return new Response(null,{status:204});
+ });
+ await uploadAttachment(api,'draft',data,true);
+ assert.equal(starts.length,2);assert.equal(starts[0].request_key,starts[1].request_key);
+ assert.match(starts[0].request_key,/^[0-9a-f-]{36}$/i);
 });

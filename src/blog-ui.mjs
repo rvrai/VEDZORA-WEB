@@ -12,6 +12,9 @@ function el(tag,text='',attributes={}){
  for(const [key,value] of Object.entries(attributes)) node.setAttribute(key,value);
  return node;
 }
+function restoreFocus(button,wasFocused){
+ if(wasFocused&&document.activeElement===document.body&&button.isConnected&&!button.hidden&&!button.disabled)button.focus();
+}
 function line(value,max=240){return typeof value==='string'?value.slice(0,max):'';}
 function stateOf(post){return post?.status||post?.state||'';}
 function readDate(value){
@@ -83,17 +86,18 @@ async function pages(parent,status,load,render,label){
  let cursor=null,running=false,first=true;
  const next=async()=>{
   if(running)return;
-  running=true;more.setAttribute('aria-disabled','true');status.textContent='Loading '+label+'…';
+  const hadFocus=document.activeElement===more;
+  running=true;more.disabled=true;status.textContent='Loading '+label+'…';
   try{
    const result=await load(cursor);
    render(result,!first);first=false;
    cursor=typeof result.next==='string'?result.next:null;
-   if(!cursor&&!more.hidden&&document.activeElement===more){
+   if(!cursor&&!more.hidden&&hadFocus&&(document.activeElement===more||document.activeElement===document.body)){
     const value=parent.querySelector('h2, a');if(value){if(!value.matches('button,a,input,textarea,select'))value.setAttribute('tabindex','-1');value.focus();}
    }
    more.hidden=!cursor;more.textContent='Load more '+label;status.textContent='';
-  }catch{more.hidden=false;more.textContent='Retry '+label;status.textContent='Could not load '+label+'. Please try again.';}
-  finally{running=false;more.removeAttribute('aria-disabled');}
+  }catch(error){more.hidden=false;more.textContent='Retry '+label;status.textContent=error?.status===429?line(error.message):'Could not load '+label+'. Please try again.';}
+  finally{running=false;more.disabled=false;restoreFocus(more,hadFocus);}
  };
  more.addEventListener('click',next);await next();
 }
@@ -115,14 +119,16 @@ function voting(parent,post,session){
  if(session.user){
   for(const [button,choice] of [[like,1],[dislike,-1]])button.addEventListener('click',async()=>{
    if(busy)return;
+   const hadFocus=document.activeElement===button;
    busy=true;
-   for(const b of [like,dislike])b.setAttribute('aria-disabled','true');
+   for(const b of [like,dislike])b.disabled=true;
+   feedback.textContent='Saving vote…';
    try{
     const result=await api.vote(post.id,selected===choice?0:choice);
     selected=result.value;show(result);
     feedback.textContent=selected?'Vote saved.':'Vote removed.';
    }catch(error){feedback.textContent=line(error.message)||'Could not save your vote.';}
-   finally{busy=false;for(const b of [like,dislike])b.removeAttribute('aria-disabled');}
+   finally{busy=false;for(const b of [like,dislike])b.disabled=false;restoreFocus(button,hadFocus);}
   });
  } else {
   like.disabled=dislike.disabled=true;feedback.textContent='Sign in to vote.';
@@ -140,10 +146,15 @@ function writeComment(parent,post,parentID,session){
  const status=statusAt(form);let busy=false;
  form.addEventListener('submit',async event=>{
   event.preventDefault();if(busy||!input.value.trim())return;
-  busy=true;submit.setAttribute('aria-disabled','true');submit.textContent='Submitting…';
-  try{await api.comment(post.id,input.value.trim(),parentID);form.reset();status.textContent='Submitted for moderation. It will appear if approved.';}
-  catch(error){status.textContent=line(error.message)||'Could not submit. Your text is still here.';}
-  finally{busy=false;submit.removeAttribute('aria-disabled');submit.textContent=parentID?'Submit reply':'Submit comment';}
+  const original=input.value,hadFocus=document.activeElement===submit;
+  busy=true;submit.disabled=true;submit.textContent='Submitting…';status.textContent='Submitting for moderation…';
+  try{
+   await api.comment(post.id,original.trim(),parentID);
+   const unchanged=input.value===original;
+   if(unchanged)form.reset();
+   status.textContent='Submitted for moderation. It will appear if approved.'+(unchanged?'':' Your newer text is still here.');
+  }catch(error){status.textContent=(line(error.message)||'Could not submit.')+' Your text is still here.';}
+  finally{busy=false;submit.disabled=false;submit.textContent=parentID?'Submit reply':'Submit comment';restoreFocus(submit,hadFocus);}
  });
  if(parentID){
   const details=el('details');details.append(el('summary','Reply'),form);parent.append(details);
@@ -188,7 +199,7 @@ async function authors(area,status,session){
  const workspace=area.querySelector('.author-workspace'),auth=area.querySelector('.community-account');
  if(!session.user){
   if(!session.available){status.textContent='Account access is unavailable right now. Please try again later.';return;}
-  status.textContent='Sign in to write, save drafts, and submit an article.';
+  status.textContent=session.refreshThrottledMessage||'Sign in to write, save drafts, and submit an article.';
   const widget=area.querySelector('[data-blog-auth]');
   if(widget)mountBlogAuth(widget,authApi,()=>location.reload());
   return;
@@ -212,14 +223,18 @@ async function authors(area,status,session){
  let current=null,busy=false,dirty=false,request=0;
  signOut.addEventListener('click',async()=>{
   if(busy||(dirty&&!window.confirm('Sign out and discard unsaved changes?')))return;
-  signOut.disabled=true;signOut.textContent='Signing out…';
+  const hadFocus=document.activeElement===signOut;
+  busy=true;showFields();signOut.textContent='Signing out…';
   try{await authApi('logout');dirty=false;location.reload();}
-  catch(error){status.textContent=line(error.message)||'Could not sign out.';signOut.disabled=false;signOut.textContent='Sign out';}
+  catch(error){
+   status.textContent=line(error.message)||'Could not sign out.';busy=false;showFields();
+   signOut.textContent='Sign out';restoreFocus(signOut,hadFocus);
+  }
  });
  function showFields(){
   const edit=!current||stateOf(current)==='draft';
   const active=edit&&!busy;
-  fields.disabled=!active;open.disabled=busy;chooser.disabled=busy;
+  fields.disabled=!active;open.disabled=busy;chooser.disabled=busy;signOut.disabled=busy;
   save.disabled=!active;
   submit.disabled=!active||!safeId(current?.id)||dirty;
   const canUpload=!!(limits&&current&&safeId(current.id)&&edit);
@@ -246,7 +261,11 @@ async function authors(area,status,session){
   try{
    const result=await api.drafts();
    rows=Array.isArray(result.items)?result.items.filter(d=>safeId(d?.id)):[];
-  }catch{chooser.hidden=open.hidden=true;return;}
+  }catch(error){
+   chooser.hidden=open.hidden=true;
+   status.textContent=(error?.status===429?line(error.message)+' ':'')+'Could not load existing drafts. You can retry by refreshing after saving any new work.';
+   return;
+  }
   chooser.hidden=open.hidden=false;
   const selected=current?.id||'';
   chooser.replaceChildren(el('option','New draft',{value:''}),...rows.map(row=>{
@@ -274,21 +293,23 @@ async function authors(area,status,session){
   if(current&&stateOf(current)!=='draft')return;
   busy=true;showFields();status.textContent='Saving draft…';
   try{
-   const response=await api.save(current?.id||null,currentData());
+   const response=await api.save(current?.id||null,currentData(),current?.revision);
    if(!safeId(response.post?.id))throw new Error('Draft save could not be verified.');
    externalSet(response.post);status.textContent='Draft saved.';
    await drafts();
-  }catch(error){status.textContent=line(error.message)||'Could not save. Your text is still here.';}
+  }catch(error){
+   status.textContent=error?.status===409?'This draft has changed elsewhere. Your edits are still here. Copy them before opening the latest saved version.':(line(error.message)||'Could not save.')+' Your text is still here.';
+  }
   finally{busy=false;showFields();}
  });
  submit.addEventListener('click',async()=>{
   if(busy||dirty||!safeId(current?.id)||stateOf(current)!=='draft')return;
   busy=true;showFields();status.textContent='Submitting draft…';
   try{
-   const response=await api.submit(current.id);
+   const response=await api.submit(current.id,current.revision);
    externalSet(response.post);status.textContent='Submitted for moderation. Your article is not public yet.';
    await drafts();
-  } catch(error){status.textContent=line(error.message)||'Could not submit this draft.';}
+  } catch(error){status.textContent=error?.status===409?'This draft has changed elsewhere. Open the latest saved version and review it before submitting.':line(error.message)||'Could not submit this draft.';}
   finally{busy=false;showFields();}
  });
  async function upload(input,isPhoto){

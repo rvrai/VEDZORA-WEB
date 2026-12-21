@@ -32,17 +32,26 @@ async function body(req) {
 }
 
 async function start(req,env,{postId,actor}) {
- const {name,mime,size,photo}=await body(req),role=roleOf(actor);
+ const {name,mime,size,photo,request_key:key}=await body(req),role=roleOf(actor);
+ if(!idOK(key))throw new UploadError(400,'Invalid upload request key.');
  const plan=uploadPlan({role,name,mime,size,photo:photo===true});
  const id=crypto.randomUUID();
- const changes=await exec(env,`INSERT INTO blog_uploads(id,post_id,uploader_id,name,mime,byte_length,photo,parts)
- SELECT ?,p.id,?,?,?,?,?,? FROM blog_posts p
+ const existing=async()=>{
+  const old=await first(env,`SELECT ${rowFields} FROM blog_uploads u JOIN blog_posts p ON p.id=u.post_id WHERE u.post_id=? AND u.uploader_id=? AND u.request_key=? AND p.author_id=? AND p.status IN ('draft','rejected')`,postId,actor.id,key,actor.id);
+  if(!old)return null;
+  if(old.name!==plan.name||old.mime!==plan.mime||old.byte_length!==plan.bytes||!!old.photo!==plan.photo)throw new UploadError(409,'That upload request key was used for another file.');
+  if(!['uploading','pending','approved'].includes(old.status))throw new UploadError(409,'That upload was closed. Start a new upload.');
+  return json({attachment_id:old.id,parts:old.parts,part_size:PART_BYTES});
+ };
+ const prior=await existing();if(prior)return prior;
+ const changes=await exec(env,`INSERT OR IGNORE INTO blog_uploads(id,post_id,uploader_id,name,mime,byte_length,photo,parts,request_key)
+ SELECT ?,p.id,?,?,?,?,?,?,? FROM blog_posts p
  WHERE p.id=? AND p.author_id=? AND p.status IN ('draft','rejected')
  AND ?+COALESCE((SELECT SUM(byte_length) FROM blog_uploads WHERE status<>'removed'),0) <= ?
  AND (SELECT COUNT(*) FROM blog_uploads WHERE post_id=p.id AND photo=? AND status<>'removed') < ?
  AND (SELECT COUNT(*) FROM blog_uploads WHERE uploader_id=? AND status='uploading') < 5`,
- id,actor.id,plan.name,plan.mime,plan.bytes,Number(plan.photo),plan.parts,postId,actor.id,plan.bytes,COMMUNITY_STORAGE_MAX,Number(plan.photo),plan.photo?photoLimit:attachmentLimit,actor.id);
- if(!changes) throw new UploadError(409,'The draft is not uploadable or the storage allowance is full.');
+ id,actor.id,plan.name,plan.mime,plan.bytes,Number(plan.photo),plan.parts,key,postId,actor.id,plan.bytes,COMMUNITY_STORAGE_MAX,Number(plan.photo),plan.photo?photoLimit:attachmentLimit,actor.id);
+ if(!changes){const replay=await existing();if(replay)return replay;throw new UploadError(409,'The draft is not uploadable or the storage allowance is full.');}
  return json({attachment_id:id,parts:plan.parts,part_size:PART_BYTES},201);
 }
 async function getOwned(env,{actor,postId,attachmentId}){

@@ -16,13 +16,17 @@ export async function mountModeration(area,api){
  const panel=node('section','',{'class':'blog-discussion','aria-labelledby':'owner-blog-heading'});
  panel.append(node('h2','Owner moderation',{id:'owner-blog-heading'}));
  const status=node('p','',{role:'status','class':'community-status'}),groups=new Map();
+ let reviewing=false,refreshing=false;
+ const syncButtons=()=>{for(const button of panel.querySelectorAll('button'))button.disabled=reviewing||refreshing;};
  panel.append(status);area.append(panel);
  for(const [type,title] of labels){
   const section=node('section','',{'class':'community-card'}),list=node('ul');
   section.append(node('h3',title),list);groups.set(type,list);panel.append(section);
  }
  async function refresh(){
-  status.textContent='Loading review queues…';let error=false;
+  if(refreshing)return;
+  refreshing=true;syncButtons();
+  status.textContent='Loading review queues…';let error=false,rate='';
   await Promise.all(labels.map(async([type,title,choices])=>{
    const list=groups.get(type);
    try{
@@ -48,21 +52,32 @@ export async function mountModeration(area,api){
       if(type==='attachments'&&next!=='removed'&&item.status!=='pending')continue;
       const button=node('button',label,{type:'button','class':'blog-button'});
       button.addEventListener('click',async()=>{
+       if(reviewing||refreshing)return;
        if(next==='removed'&&!globalThis.confirm('Delete this stored file?'))return;
-       const buttons=li.querySelectorAll('button');
-       for(const control of buttons)control.disabled=true;
+       const hadFocus=document.activeElement===button;
+       reviewing=true;syncButtons();status.textContent='Saving review decision…';
        try{await api.moderate(type,item.id,next);await refresh();}
-       catch(e){status.textContent=line(e.message)||'Could not save the review decision.';for(const control of buttons)control.disabled=false;}
+       catch(e){status.textContent=line(e.message)||'Could not save the review decision.';}
+       finally{
+        reviewing=false;syncButtons();
+        if(hadFocus&&document.activeElement===document.body)(button.isConnected?button:reload).focus();
+       }
       });
       li.append(button);
      }
-     list.append(li);
+     list.append(li);syncButtons();
     }
-   }catch{error=true;list.replaceChildren(node('li','Queue unavailable.'));}
+   }catch(e){error=true;if(e?.status===429)rate=line(e.message);list.replaceChildren(node('li','Queue unavailable.'));}
   }));
-  status.textContent=error?'Some review queues could not be loaded.':'Review queues updated.';
+  refreshing=false;syncButtons();
+  status.textContent=error?(rate||'Some review queues could not be loaded.'):'Review queues updated.';
  }
  const reload=node('button','Refresh review queues',{type:'button','class':'blog-button'});
- reload.addEventListener('click',()=>void refresh());panel.append(reload);
+ reload.addEventListener('click',async()=>{
+  if(reviewing||refreshing)return;
+  const hadFocus=document.activeElement===reload;
+  await refresh();
+  if(hadFocus&&document.activeElement===document.body)reload.focus();
+ });panel.append(reload);
  await refresh();
 }

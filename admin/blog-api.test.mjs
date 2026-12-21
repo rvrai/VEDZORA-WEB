@@ -14,7 +14,7 @@ const identities={
 };
 const sql=readFileSync(new URL('./migrations/0002_blog.sql',import.meta.url),'utf8');
 function harness(){
- const sqlite=new DatabaseSync(':memory:');sqlite.exec(sql);
+ const sqlite=new DatabaseSync(':memory:');sqlite.exec(sql);sqlite.exec(readFileSync(new URL('./migrations/0005_blog_draft_revision.sql',import.meta.url),'utf8'));
  let authCalls=0;
  const env={BLOG_ENABLED:'on',BLOG_PUBLIC_ORIGIN:production,BLOG_AUTH_ISSUER:issuer,BLOG_SIGN_IN_URL:issuer+'/signin',
   BLOG_OWNER_EMAILS:'owner@example.test',
@@ -24,6 +24,8 @@ function harness(){
    const name=req.headers.get('Authorization')?.replace('Bearer ','')??req.headers.get('Cookie')?.replace('Session=','');
    const p=identities[name];return p?Response.json(p):new Response(null,{status:401});
   }},
+  BLOG_API_IP_LIMITER:{async limit({key}){assert.match(key,/^[0-9a-f]{64}$/);return {success:true};}},
+  BLOG_READ_LIMITER:{async limit({key}){assert.match(key,/^[0-9a-f]{64}$/);return {success:true};}},
   BLOG_WRITE_LIMITER:{async limit({key}){assert.match(key,/^[0-9a-f-]{36}$/);return {success:true};}},
   DB:{
    prepare(sql){return {bind(...args){
@@ -37,7 +39,7 @@ function harness(){
   }
  };
  async function call(method,path,{actor,body,origin=method==='GET'?null:production,headers={},overrides={},attachments}={}){
-  const hs={...headers,...(actor?{Authorization:'Bearer '+actor}:{}),...(origin?{Origin:origin}:{})};
+  const hs={'CF-Connecting-IP':'203.0.113.8',...headers,...(actor?{Authorization:'Bearer '+actor}:{}),...(origin?{Origin:origin}:{})};
   if(body!==undefined)hs['Content-Type']='application/json';
   const result=await serveBlog(new Request(host+'/blog/api'+path,{method,headers:hs,body:body===undefined?undefined:JSON.stringify(body)}),{...env,...overrides},{},{attachments});
   const value=result.headers.get('Content-Type')?.includes('application/json')?await result.json():null;
@@ -45,8 +47,9 @@ function harness(){
  }
  return {env,sqlite,call,authCalls:()=>authCalls};
 }
+let sequence=0;
 async function create(h,actor='alice'){
- const r=await h.call('POST','/drafts',{actor,body:{title:'First <example>',excerpt:'A preview',body:'Example:\n<svg onload="test">\n\tconst x = 42;'}});
+ const r=await h.call('POST','/drafts',{actor,body:{title:'First <example> '+(++sequence),excerpt:'A preview',body:'Example:\n<svg onload="test">\n\tconst x = 42;'}});
  assert.equal(r.status,201);return r.value.post;
 }
 async function publish(h){
@@ -147,4 +150,54 @@ test('opaque cursor pagination, adapter capability and attachment ownership and 
  assert.equal((await h.call('PATCH','/moderation/attachments/'+id,{actor:'owner',body:{status:'approved'},attachments})).status,200);
  assert.deepEqual(seen.map(x=>[x.kind,x.actor.role,x.part??null]),[['start','member',null],['part','member',0],['moderate','admin',null]]);
  assert.deepEqual((await h.call('GET','/drafts/'+p.id,{actor:'alice',attachments})).value.post.attachments,[{id:p.id,visibility:'owner'}]);
+});
+
+test('all API paths have an IP budget, and verified read budgets follow identity across sessions',async()=>{
+ const h=harness(),seen=[];
+ const blocked={limit:async({key})=>{seen.push(key);return {success:false};}};
+ const failingDb={prepare(){assert.fail('D1 must not run when edge budget is denied');}};
+ const overrides={BLOG_API_IP_LIMITER:blocked,DB:failingDb};
+ assert.equal((await h.call('GET','/posts',{overrides})).status,429);
+ assert.equal((await h.call('OPTIONS','/posts',{overrides})).status,429);
+ assert.equal((await h.call('POST','/drafts',{actor:'alice',body:{},overrides})).status,429);
+ assert.equal(h.authCalls(),0);
+ assert.equal(new Set(seen).size,1);
+ assert.equal((await h.call('GET','/posts',{headers:{'CF-Connecting-IP':''},overrides})).status,503);
+ const denied={BLOG_READ_LIMITER:blocked};
+ assert.equal((await h.call('GET','/session',{actor:'alice',overrides:denied})).status,429);
+ assert.equal((await h.call('GET','/session',{actor:'alice',headers:{'CF-Connecting-IP':'203.0.113.9'},overrides:denied})).status,429);
+ assert.equal(seen.at(-1),seen.at(-2));
+ assert.notEqual(seen[0],seen.at(-1));
+ assert.equal((await h.call('GET','/posts',{overrides:denied})).status,200);
+});
+test('concurrent identical create, submit, publish and comment requests have no duplicate effect',async()=>{
+ const h=harness(),body={title:'Distinct fixture',body:'Plain post'},actor='alice';
+ const same=fn=>Promise.all([fn(),fn()]);
+ const drafts=await same(()=>h.call('POST','/drafts',{actor,body}));
+ assert.deepEqual(drafts.map(r=>r.status).sort(),[200,201]);
+ const p=drafts[0].value.post;
+ assert.equal(p.id,drafts[1].value.post.id);
+ assert.equal(h.sqlite.prepare('SELECT count(*) n FROM blog_posts').get().n,1);
+ const submits=await same(()=>h.call('POST','/drafts/'+p.id+'/submit',{actor}));
+ assert.deepEqual(submits.map(r=>r.status),[200,200]);
+ const publishes=await same(()=>h.call('PATCH','/moderation/posts/'+p.id,{actor:'owner',body:{status:'published'}}));
+ assert.deepEqual(publishes.map(r=>r.status),[200,200]);
+ assert.equal(h.sqlite.prepare('SELECT count(*) n FROM blog_audit').get().n,2);
+ const comments=await same(()=>h.call('POST','/posts/'+p.id+'/comments',{actor,body:{body:'One duplicate-safe comment'}}));
+ assert.deepEqual(comments.map(r=>r.status).sort(),[200,201]);
+ assert.equal(comments[0].value.comment.id,comments[1].value.comment.id);
+ assert.equal(h.sqlite.prepare('SELECT count(*) n FROM blog_comments').get().n,1);
+});
+
+test('owner draft optimistic locking rejects stale edits and submission, without duplicate revisions',async()=>{
+ const h=harness(),p=await create(h),actor='alice',path='/drafts/'+p.id;
+ const edit=(title,revision)=>h.call('PATCH',path,{actor,body:{title,revision}});
+ const first=await edit('New title',p.revision);
+ assert.equal(first.status,200);assert.equal(first.value.post.revision,p.revision+1);
+ assert.equal((await edit('Another tab',p.revision)).status,409);
+ const same=await edit('New title',p.revision);
+ assert.equal(same.status,200);assert.equal(same.value.post.revision,p.revision+1);
+ assert.equal((await h.call('POST',path+'/submit',{actor,body:{revision:p.revision}})).status,409);
+ const good=await h.call('POST',path+'/submit',{actor,body:{revision:first.value.post.revision}});
+ assert.equal(good.value.post.revision,first.value.post.revision+1);
 });
