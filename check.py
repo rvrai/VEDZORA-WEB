@@ -42,7 +42,7 @@ assert ('noindex' in (root/'index.html').read_text()) == ('Disallow: /' in (root
 monogram = root/'assets/vedzora-wire-monogram.webp'
 favicon = root/'assets/vedzora-favicon.png'
 assert monogram.read_bytes()[:4] == b'RIFF' and monogram.read_bytes()[8:12] == b'WEBP'
-assert favicon.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n'
+assert favicon.read_bytes()[:8] == b'\x89PNG\r\n\x1a\n' and favicon.read_bytes()[25] == 6 # RGBA PNG
 assert not (root/'assets/vedzora-mark.svg').exists()
 for page in pages:
     html = page.read_text()
