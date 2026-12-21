@@ -62,4 +62,16 @@ for page in pages:
     assert html.count('aria-label="Vedzora home"') == 2, page
     assert html.count('src="/assets/vedzora-wire-monogram.webp"') == 2, page
     assert 'rel="icon" type="image/png" sizes="64x64" href="/assets/vedzora-favicon.png"' in html, page
+import json
+finder_index = json.loads((root/'service-index.json').read_text())
+assert len(finder_index) == 3 and {entry['id'] for entry in finder_index} == {'android','commerce','automation'}
+for entry in finder_index:
+    assert entry['title'] and entry['description'] and (root/entry['path'].lstrip('/')/'index.html').is_file(), entry
+assert home.count('id="service-finder"') == 1
+assert 'Browse all services' in home and 'class="finder-skeleton" aria-hidden="true" hidden' in home
+assert 'aria-labelledby="finder-clear-title" aria-describedby="finder-clear-note"' in home
+assert 'id="finder-clear-confirm"' in home and 'id="finder-clear-hold"' in home
+assert 'class="circuit-viewport"' in home and 'class="magnetic-mark" aria-hidden="true"' in home
+for page in pages:
+    if page != root/'index.html': assert 'service-finder.mjs' not in page.read_text(), page
 print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')
