@@ -1,34 +1,38 @@
 'use strict';
-// Static is the default. A functioning control is installed before motion starts.
+// The hero has no motion button. Keep an unobtrusive accessibility preference in the footer.
 (() => {
  const root=document.documentElement;
- const control=document.querySelector('.motion-toggle');
- const status=control?.querySelector('.motion-note');
+ document.querySelector('.hero .motion-toggle')?.remove();
+ const footer=document.querySelector('.footer .foot');
+ const label=footer&&document.createElement('label');
+ const control=label&&document.createElement('input');
+ if(control){
+  control.type='checkbox';
+  label.className='motion-setting';
+  label.hidden=true;
+  label.append(control,' Reduce decorative motion');
+  footer.append(label);
+ }
  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
  const key='vedzora:decorative-motion-paused';
  const saved=()=>{try{return window.localStorage.getItem(key)==='1';}catch{return false;}};
  let paused=saved();
  const update=(intro=false)=>{
+  if(label)label.hidden=motion.matches;
+  if(control)control.checked=paused;
   if(motion.matches){
    delete root.dataset.decorMotion;delete root.dataset.decorIntro;delete root.dataset.decorPref;
-   if(control)control.hidden=true;
    return;
   }
   root.dataset.decorPref=paused?'off':'on';
-  if(control){
-   control.setAttribute('aria-pressed',String(paused));
-   if(status)status.textContent=paused?'Paused':'On';
-   control.hidden=false;
-   root.dataset.decorMotion=paused?'paused':'playing';
-  }
+  root.dataset.decorMotion=paused?'paused':'playing';
   if(intro&&!paused)root.dataset.decorIntro='';
   else delete root.dataset.decorIntro;
  };
- control?.addEventListener('click',()=>{
-  paused=!paused;
+ control?.addEventListener('change',()=>{
+  paused=control.checked;
   try{window.localStorage.setItem(key,paused?'1':'0');}catch{}
   update();
-  if(!motion.matches)status?.animate?.([{transform:'scaleX(1) scaleY(1)'},{transform:'scaleX(1.14) scaleY(.78)',offset:.42},{transform:'scaleX(1) scaleY(1)'}],{duration:160,easing:'ease-out'});
  });
  const stopTransition=event=>{if(paused||motion.matches)event.viewTransition?.skipTransition();};
  window.addEventListener('pageswap',stopTransition);
