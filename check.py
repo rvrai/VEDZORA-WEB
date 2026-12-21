@@ -39,7 +39,7 @@ assert '<body class="home"' in home and 'id="hero-circuit-network"' in home
 assert '<svg class="hero-art"' in home and home.count('class="trace-signal trace-') >= 3
 assert '<h1 class="hero-title"><span class="hero-word">' in home and 'class="motion-toggle"' in home
 assert 'class="word-signal" aria-hidden="true"' in home and home.count('class="nav-pill"') == 2
-assert '@keyframes word-decode-signal' in css
+assert '@keyframes word-decode-signal' in css and 'transform-origin:top right;animation:menu-open-at-trigger' in css
 assert re.search(r'animation:circuit-depth[^;}]*infinite',css)
 assert 'animation-name:circuit-depth-mobile' in css and css.count('linear infinite') >= 3
 assert 'animation-play-state:paused' in css and '@view-transition{navigation:auto}' in css

@@ -158,3 +158,10 @@ main{position:relative}
 .desktop>a:not(.cta),.mobile nav>a:not(.cta){padding-inline:.42rem;border-radius:.45rem}
 .desktop>a[aria-current]:not(.cta),.mobile nav>a[aria-current]:not(.cta){color:var(--white);text-decoration:underline;text-decoration-color:#00c896a6;text-underline-offset:.36em}
 .nav-pill{pointer-events:none;position:absolute;inset:0 auto auto 0;z-index:0;width:0;height:0;opacity:0;border:1px solid #51d7ba52;border-radius:.45rem;background:#1e685956}
+
+.motion-note{display:inline-block;transform-origin:center}
+@keyframes menu-open-at-trigger{from{opacity:.66;transform:translateY(-5px) scale(.975)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:no-preference){
+ html[data-decor-pref="on"] .mobile[open]>nav{transform-origin:top right;animation:menu-open-at-trigger .19s cubic-bezier(.2,.8,.25,1) both}
+ html[dir="rtl"][data-decor-pref="on"] .mobile[open]>nav{transform-origin:top left}
+}

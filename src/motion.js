@@ -10,10 +10,11 @@
  let paused=saved();
  const update=(intro=false)=>{
   if(motion.matches){
-   delete root.dataset.decorMotion;delete root.dataset.decorIntro;
+   delete root.dataset.decorMotion;delete root.dataset.decorIntro;delete root.dataset.decorPref;
    if(control)control.hidden=true;
    return;
   }
+  root.dataset.decorPref=paused?'off':'on';
   if(control){
    control.setAttribute('aria-pressed',String(paused));
    if(status)status.textContent=paused?'Paused':'On';
@@ -27,6 +28,7 @@
   paused=!paused;
   try{window.localStorage.setItem(key,paused?'1':'0');}catch{}
   update();
+  if(!motion.matches)status?.animate?.([{transform:'scaleX(1) scaleY(1)'},{transform:'scaleX(1.14) scaleY(.78)',offset:.42},{transform:'scaleX(1) scaleY(1)'}],{duration:160,easing:'ease-out'});
  });
  const stopTransition=event=>{if(paused||motion.matches)event.viewTransition?.skipTransition();};
  window.addEventListener('pageswap',stopTransition);
