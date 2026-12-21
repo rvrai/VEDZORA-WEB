@@ -35,6 +35,8 @@ assert home.count('<section class="wrap band">') == 1, 'Expected one project-enq
 css = (root/'studio.css').read_text()
 assert 'prefers-reduced-motion:no-preference' in css and 'prefers-reduced-motion:reduce' in css
 assert '<g class="circuit-nodes"' in home and 'class="wrap section home-services"' in home
+assert '<body class="home"' in home and 'href="#hero-circuit-network"' in home
+assert '@keyframes circuit-turn' in css and '@keyframes travel-current' in css
 js=(root/'studio.js').read_text()
 assert 'encodeURIComponent' in js and 'rvr@vedzora.com' in js and '.innerHTML' not in js
 assert 'frame-ancestors' in (root/'_headers').read_text()

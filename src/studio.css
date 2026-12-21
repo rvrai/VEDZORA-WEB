@@ -31,12 +31,19 @@
 }
 
 /* Editorial homepage: shared hero canvas; glass is an accent, not a container. */
-.hero-grid{grid-template-columns:minmax(0,1.19fr) minmax(0,.81fr);gap:clamp(1.2rem,3.8vw,3.3rem);padding-block:clamp(4rem,7.35vw,6.15rem)}
-.hero-copy h1{font-size:clamp(2.85rem,5.9vw,5.45rem);text-wrap:initial}
+.home .header{padding-top:.6rem;background:none;border:0;backdrop-filter:none}
+.home .header .nav{min-height:3.8rem;padding-inline:1rem;border:1px solid #8caab92d;border-radius:.8rem;background:#0c2032e8;box-shadow:0 6px 22px #020c161c}
+@supports(backdrop-filter:blur(8px)){.home .header .nav{background:#102539ab;backdrop-filter:blur(12px)}}
+.home .hero{margin-top:-4.4rem;padding-top:4.4rem;background:radial-gradient(ellipse at var(--f89) var(--f13),#1a5c531c var(--f0),#17453d19 var(--f13),#112d3015 var(--f34),#10273511 var(--f55),transparent var(--f89)),radial-gradient(ellipse at var(--f0) var(--f89),#219a7b24 var(--f0),#17655625 var(--f13),#154f4b20 var(--f34),#122d3e19 var(--f55),transparent var(--f89)),var(--navy)}
+.hero-grid{grid-template-columns:minmax(0,1fr);gap:clamp(1.2rem,2.8vw,2.55rem);padding-block:clamp(3.25rem,6.7vw,5rem) clamp(1.55rem,3.2vw,2.5rem);text-align:center}
+.hero-copy{margin-inline:auto;width:100%}
+.hero-copy h1{font-size:clamp(2.85rem,5.8vw,5.1rem);text-wrap:balance}
+.hero-copy .lede{margin-inline:auto}
 .hero-copy .eyebrow{color:#e6c56a}
-.hero .stage{width:min(100%,448px);border:0;border-radius:0;box-shadow:none;background:none}
+.hero-copy .actions{justify-content:center}
+.hero .stage{justify-self:center;width:min(100%,33rem);border:0;border-radius:0;box-shadow:none;background:none}
 .hero .stage::before{position:absolute;z-index:-1;content:"";pointer-events:none;inset:2% -12% 6% -14%;background:radial-gradient(ellipse at var(--f55) var(--f34),#cfa73b12 var(--f0),#1c685619 var(--f13),#17685611 var(--f34),#17685607 var(--f55),transparent var(--f89))}
-.hero-art{height:clamp(15rem,30vw,23rem)}
+.hero-art{height:clamp(12.9rem,24vw,20.1rem);overflow:visible;transform-origin:center}
 .stage-caption{border-top:1px solid #8accc82e;padding:.6rem .1rem 0}
 .home-services .services{grid-template-columns:1fr;gap:0}
 .home-services .service{display:grid;grid-template-columns:minmax(10rem,1fr) minmax(0,1.2fr) max-content;grid-template-rows:auto auto;gap:0 clamp(1.1rem,3vw,2.5rem);align-items:center;min-height:5.6rem;padding:1rem .25rem;border:0;border-top:1px solid #7795ae38;border-radius:0;box-shadow:none;background:none;transform:none}
@@ -47,6 +54,7 @@
 .home-services .service .textlink{grid-column:3;grid-row:1/span 2;margin:0}
 .home-services .service:focus-within,.home-services .service:hover{border-top-color:#00c8966b}
 @media(max-width:650px){
+ .home .header .nav{width:calc(100% - 1.25rem);padding-inline:.65rem}
  .hero-grid{grid-template-columns:1fr;padding-block:2.8rem 1.65rem}
  .hero-copy h1{font-size:clamp(2.48rem,9.3vw,3.45rem)}
  .hero-art{height:clamp(9.4rem,45vw,13.8rem)}
@@ -54,4 +62,19 @@
  .home-services .service{display:block;min-height:0;padding:.95rem 0}
  .home-services .service p:not(.tag){margin-top:.35rem}
  .home-services .service .textlink{margin-top:.28rem}
+}
+
+/* Two finite motions on the existing circuit; no scroll handler or content hiding. */
+.trace-signal{opacity:0;stroke:#f1d987;stroke-width:3;stroke-linecap:round;stroke-dasharray:.058 .942;pointer-events:none}
+@keyframes circuit-turn{0%{transform:perspective(670px) rotateY(-11deg) rotateZ(-1.2deg)}55%{transform:perspective(670px) rotateY(8deg) rotateZ(.7deg)}100%{transform:none}}
+@keyframes travel-current{0%{opacity:0;stroke-dashoffset:1}13%,89%{opacity:.95}100%{opacity:0;stroke-dashoffset:-1}}
+@keyframes chapter-settle{from{transform:translateY(9px)}to{transform:translateY(0)}}
+@media(min-width:651px) and (prefers-reduced-motion:no-preference){
+ .hero-art{animation:circuit-turn 3.8s ease-in-out both}
+ .hero-art .trace-signal{animation:travel-current 3.35s .24s linear both}
+}
+@supports(animation-timeline:view()){
+ @media(prefers-reduced-motion:no-preference){
+  .home main .section-head{animation-name:chapter-settle;animation-fill-mode:both;animation-timeline:view();animation-range:entry 0% cover 26%}
+ }
 }
