@@ -165,3 +165,41 @@ main{position:relative}
  html[data-decor-pref="on"] .mobile[open]>nav{transform-origin:top right;animation:menu-open-at-trigger .19s cubic-bezier(.2,.8,.25,1) both}
  html[dir="rtl"][data-decor-pref="on"] .mobile[open]>nav{transform-origin:top left}
 }
+
+/* Keep laptop hero content in one compact row; the mobile stack stays intact. */
+@media(min-width:800px){
+ .home .hero-grid{grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);column-gap:clamp(1.3rem,3.5vw,3.6rem);row-gap:0;padding-block:clamp(2rem,4.3vw,3.65rem) clamp(1.35rem,2.8vw,2.35rem);text-align:left}
+ .home .hero-copy{margin-inline:0}
+ .home .hero-copy h1{font-size:clamp(2.35rem,4.25vw,4.15rem);line-height:1.09;text-wrap:initial}
+ .home .hero-copy .lede{margin-inline:0}
+ .home .hero-copy .actions{justify-content:flex-start}
+ .home .hero .stage{justify-self:end;width:min(100%,30rem)}
+ .home .hero-art{height:clamp(10.8rem,21vw,17.5rem)}
+}
+@media(min-width:800px) and (max-height:820px){
+ .home .hero-grid{padding-block:1.85rem 1.35rem}
+ .home .hero-art{height:clamp(10.5rem,18vw,15.25rem)}
+}
+
+/* Use a broad circuit glow between chapters instead of another hard divider. */
+.chapter-transition{overflow:clip;background:radial-gradient(ellipse at 48% 55%,#17766529 0,transparent 68%);border:0}
+.chapter-transition.chapter-1{background:radial-gradient(ellipse at 67% 50%,#a3893a28 0,transparent 66%)}
+.chapter-transition.chapter-2{background:radial-gradient(ellipse at 28% 61%,#2589832b 0,transparent 68%)}
+.chapter-transition svg{mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent)}
+@keyframes vedzora-chapter-entry{from{opacity:.6;translate:0 16px}to{opacity:1;translate:0 0}}
+@keyframes vedzora-page-in{from{opacity:.42;translate:0 13px}to{opacity:1;translate:0 0}}
+@keyframes vedzora-page-out{from{opacity:1;translate:0 0}to{opacity:0;translate:0 -8px}}
+@media(prefers-reduced-motion:no-preference){
+ ::view-transition-old(root){animation:vedzora-page-out .25s cubic-bezier(.45,0,.75,.45) both}
+ ::view-transition-new(root){animation:vedzora-page-in .45s cubic-bezier(.2,.72,.25,1) both}
+ @supports not (view-transition-name:vedzora-circuit-ribbon){
+  html[data-decor-intro] main{animation:vedzora-page-in .36s ease-out both}
+ }
+ @supports(animation-timeline:view()){
+  html[data-decor-motion="playing"] .chapter-transition+section>.wrap{
+   animation:vedzora-chapter-entry linear both;
+   animation-timeline:view();
+   animation-range:entry 0% cover 24%;
+  }
+ }
+}
