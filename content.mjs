@@ -3,18 +3,14 @@ export const defaults = {
  hero: {title:'Build software your team',accent:'can rely on.',description:'Vedzora builds native Android apps, commerce integrations and workflow tools. Start with a specific problem, a focused first release and a clear handover.'},
  sections: [
   {id:'services',title:'Three ways we can help.',enabled:true},
-  {id:'experience',title:'Judge us by the work.',enabled:true},
+  {id:'experience',title:'Relevant work',enabled:true},
   {id:'approach',title:'A clear path to release.',enabled:true},
   {id:'testimonials',title:'Testimonials',enabled:true},
   {id:'comments',title:'Comments',enabled:true}
  ],
  testimonials: [],
  services: services.map(s=>({slug:s.slug,label:s.tag,title:s.title,description:s.intro})),
- work: [
-  {title:'Android workflows for field sales',description:'Prior employer work at Rupyz FinTech: beat planning, travel expenses, location hierarchy, customer management, dynamic forms and cart.',url:'https://rupyz.com/field-sales-management-software-fmcg-india/'},
-  {title:'Parental controls on Android',description:'Prior TechAhead work on Kido Protect: accessibility-service functionality, screen and app monitoring, and time limits.',url:'https://play.google.com/store/apps/details?id=com.kidoprotect.app'},
-  {title:'Photo grids for print',description:'Personal project: Print Studio, a browser tool for configurable photo slots and printable page layouts.',url:'https://rvrai.github.io/Print-Studio-Smart-Photo-Grid-AI-Print-Layout-Designer/'}
- ],
+ work: [],
  approach: [
   {title:'Define it',description:'Set the first milestone, systems involved and acceptance criteria.'},
   {title:'Prove it',description:'Build a working flow and review failures, permissions and edge cases.'},
