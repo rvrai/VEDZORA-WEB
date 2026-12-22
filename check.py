@@ -61,7 +61,10 @@ for f in pages:
     assert all(identifier and url for identifier,url,current in routes),(f,routes)
     assert sum(current is not None for _,_,current in routes)==1,(f,routes)
     assert 'class="desktop"' not in s and 'class="dock" aria-label="Primary navigation"' in s,f
-    assert 'class="mobile menu-drawer"' in s and 'id="theme-switch"' in s and 'aria-label="Find a service"' in s,f
+    assert 'class="mobile menu-drawer"' in s and 'id="theme-switch"' in s,f
+    assert 'class="glass-tool search-jump"' not in s and 'class="glass-icon icon-search"' not in s,f
+    header=s.split('<header class="header">',1)[1].split('</header>',1)[0]
+    assert 'aria-label="Find a service"' not in header and header.count('class="glass-tool')==1 and 'aria-label="Menu"' in header,f
     assert 'src="/theme-init.js"' in s and 'src="/design-shell.mjs"' in s and 'href="/liquid-glass.css"' in s,f
     assert s.count('data-pet-anchor aria-hidden="true"')==1 and s.count('data-pet aria-hidden="true"')==1,f
     assert 'href="/pet.css"' in s and 'src="/pet.mjs"' in s and 'class="pet-sprite"' in s,f
