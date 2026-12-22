@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  live-staging-browser:
+  live-production-read-only:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -20,7 +20,7 @@ jobs:
           npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
           command -v google-chrome
           google-chrome --version
-      - name: Browser smoke at the isolated staging hostname
+      - name: Browser smoke at the production hostname (read-only)
         shell: bash
         run: |
           set -euo pipefail
@@ -29,7 +29,7 @@ jobs:
           cat > qa.cjs <<'EOF'
           const assert=require('node:assert/strict');
           const {chromium}=require('playwright');
-          const origin='https://staging.vedzora.com';
+          const origin='https://vedzora.com';
           const bounds=async loc=>{let r=await loc.boundingBox(); assert(r,'missing layout box'); return r};
           const fit=async (page,label)=>{
             const sizes=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));
@@ -42,14 +42,25 @@ jobs:
             const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
             try{
               for(const [w,h] of [[390,844],[360,780],[768,1024],[1366,900]]){
-                const context=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500});
+                const context=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500,serviceWorkers:'block'});
                 const page=await context.newPage();
+                const blockedWrites=[];
+                await page.route('**/*',route=>{
+                  const method=route.request().method();
+                  if(!['GET','HEAD','OPTIONS'].includes(method)){
+                    blockedWrites.push(method+' '+new URL(route.request().url()).pathname);
+                    return route.abort();
+                  }
+                  return route.continue();
+                });
                 async function go(path){
                   const r=await page.goto(origin+path,{waitUntil:'domcontentloaded'});
                   assert(r && r.ok() && page.url().startsWith(origin+'/'),'unexpected page');
                 }
                 await go('/');
                 await page.locator('.dock').waitFor();
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/','incorrect homepage canonical');
+                assert.equal(new URL(page.url()).hostname,'vedzora.com');
                 const d=await fit(page,'Home '+w);
                 assert(d.y+d.height<=h+1,'dock below viewport');
                 const cols=await page.locator('.hero-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.trim().split(/\s+/).length);
@@ -72,7 +83,10 @@ jobs:
                 await page.locator('.search-jump').click();
                 await page.waitForURL(url=>url.hash==='#service-finder');
                 assert(await page.locator('#service-finder').isVisible());
+                await go('/blog/');
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/blog/','incorrect blog canonical');
                 await go('/blog/author/');
+                assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/i,'author page must not be indexed');
                 const form=page.locator('[data-blog-auth-form]');
                 await form.waitFor({state:'visible'});
                 await fit(page,'Auth '+w);
@@ -101,37 +115,10 @@ jobs:
                 assert.equal(await secret.getAttribute('autocomplete'),'current-password');
                 assert.equal(await email.inputValue(),'qa-browser-probe@example.invalid');
                 assert.equal(await secret.inputValue(),'NotARealCredential-123');
-                if(w===390){
-                  let release;
-                  const gate=new Promise(resolve=>release=resolve);
-                  let request,signalRequest;
-                  const initiated=new Promise(resolve=>signalRequest=resolve);
-                  await page.route(origin+'/blog/auth/login',async route=>{request=route.request();signalRequest();await gate;await route.continue()});
-                  const result=page.waitForResponse(r=>r.url()===origin+'/blog/auth/login'&&r.request().method()==='POST');
-                  try{
-                    await form.locator('[type=submit]').click();
-                    await page.waitForFunction(()=>document.querySelector('[data-pet-target] [data-pet]')?.dataset.petPhase==='busy');
-                    assert.equal(await form.getAttribute('aria-busy'),'true');
-                    assert.equal(await form.locator('[type=submit]').isEnabled(),false);
-                    await Promise.race([initiated,new Promise((_,reject)=>setTimeout(()=>reject(Error('actual request timeout')),5000))]);
-                    assert(request&&request.method()==='POST','no actual login request initiated');
-                    await page.waitForFunction(()=>{
-                      const p=document.querySelector('[data-pet-target] [data-pet]');
-                      return p && p.getAnimations().every(a=>a.playState!=='running') && getComputedStyle(p).visibility==='visible';
-                    });
-                    const busyPet=await bounds(form.locator('[data-pet-target] [data-pet]')),busyButton=await bounds(form.locator('[type=submit]'));
-                    assert(busyPet.x>=busyButton.x&&busyPet.x+busyPet.width<=busyButton.x+busyButton.width+1&&busyPet.y>=busyButton.y&&busyPet.y+busyPet.height<=busyButton.y+busyButton.height+1,'settled pet must fit inside the actual progress button');
-                    await page.screenshot({path:'screenshots/'+w+'-auth-busy.png',fullPage:true});
-                  }finally{release()}
-                  const response=await result;
-                  assert.equal(response.status(),401,'synthetic login must fail without an account');
-                  await page.waitForFunction(()=>{const f=document.querySelector('[data-blog-auth-form]');return f.getAttribute('aria-busy')==='false'&&!!document.querySelector('[data-pet-anchor] [data-pet]')});
-                  assert.equal(await secret.inputValue(),'');
-                }else{
-                  await email.fill('');await secret.fill('');
-                  await form.locator('[type=submit]').click();
-                  assert(await email.evaluate(e=>e===document.activeElement&&e.validity.valueMissing),'native validation did not focus required email');
-                }
+                await email.fill('');await secret.fill('');
+                assert(await email.evaluate(e=>e.required&&e.validity.valueMissing),'required email check');
+                assert(await secret.evaluate(e=>e.required&&e.validity.valueMissing),'required password check');
+                assert.equal(blockedWrites.length,0,'unexpected non-read request attempted');
                 await page.screenshot({path:'screenshots/'+w+'-auth-settled.png',fullPage:true});
                 await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
                 await page.waitForFunction(()=>scrollY+innerHeight>=document.documentElement.scrollHeight-2);
@@ -145,7 +132,8 @@ jobs:
                 await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight/2));
                 await page.waitForFunction(()=>Number(document.querySelector('[data-pet]').style.getPropertyValue('--pet-rope-phase'))<=0);
                 await page.screenshot({path:'screenshots/'+w+'-scroll.png'});
-                console.log('PASS viewport '+w+'x'+h+' — responsive home/dock/menu/theme/search/auth/morph/validation/scroll; '+(w===390?'real busy and 401 recovery':'native empty form'));
+                assert.deepEqual(blockedWrites,[],'unexpected mutation request attempted');
+                console.log('PASS read-only production viewport '+w+'x'+h+' — canonical/noindex, navigation, theme, search, auth morph, scroll mascot, no mutation requests');
                 await context.close();
               }
             }finally{await browser.close()}
@@ -156,7 +144,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: staging-browser-screenshots
+          name: production-read-only-screenshots
           path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
           if-no-files-found: warn
           retention-days: 3
