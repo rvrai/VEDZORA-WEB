@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import {initialSiteContent} from './admin/site-content.mjs';
+import {renderManagedRoute} from './src/site-render.mjs';
 import {communityListing,communityAuthor} from './src/blog-templates.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -110,6 +112,26 @@ fs.rmSync(path.join(out,'assets','vedzora-mark.svg'),{force:true});
 for(const f of fs.readdirSync(path.join(root,'src/assets')))fs.copyFileSync(path.join(root,'src/assets',f),path.join(out,'assets',f));
 fs.writeFileSync(path.join(out,'robots.txt'),pub?'User-agent: *\nAllow: /\nSitemap: https://vedzora.com/sitemap.xml\n':'User-agent: *\nDisallow: /\n');
 if(pub)fs.writeFileSync(path.join(out,'sitemap.xml'),'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+['/','/services/','/work/','/contact/', ...services.map(s=>'/services/'+s.slug+'/')].map(r=>'<url><loc>'+base+r+'</loc></url>').join('')+'</urlset>');
+
+// The default build and runtime published snapshots use the same managed renderer.
+// VEDZORA_CONTENT_FILE and external legacy API builds retain the older format as compatibility.
+if(!process.env.VEDZORA_CONTENT_FILE&&!apiOrigin){
+ const defaultSite=initialSiteContent();
+ const routes=['/','/services/','/work/','/contact/','/blog/',...defaultSite.services.map(s=>'/services/'+s.slug+'/'),...(blogEnabled?['/blog/author/']:[])];
+ for(const route of routes){
+  const rendered=renderManagedRoute(defaultSite,route,{production:pub,blogEnabled});
+  const file=path.join(out,route.slice(1),'index.html');fs.mkdirSync(path.dirname(file),{recursive:true});fs.writeFileSync(file,rendered.body);
+ }
+ fs.writeFileSync(path.join(out,'service-index.json'),renderManagedRoute(defaultSite,'/service-index.json',{production:pub,blogEnabled}).body);
+ if(pub)fs.writeFileSync(path.join(out,'sitemap.xml'),renderManagedRoute(defaultSite,'/sitemap.xml',{production:pub,blogEnabled}).body);
+}
+const ownerAssets=path.join(out,'owner-assets');
+fs.rmSync(ownerAssets,{recursive:true,force:true});
+if(blogEnabled){
+ fs.mkdirSync(ownerAssets,{recursive:true});
+ for(const [source,target] of [['owner-dashboard.mjs','dashboard.mjs'],['owner-dashboard.css','dashboard.css'],['blog-moderation.mjs','blog-moderation.mjs'],['blog-api.mjs','blog-api.mjs'],['blog-format.mjs','blog-format.mjs']])
+  fs.copyFileSync(path.join(root,'src',source),path.join(ownerAssets,target));
+}
 
 let headers=fs.readFileSync(path.join(root,'src/_headers'),'utf8');
 if(apiOrigin)headers=headers.replace("connect-src 'self'","connect-src 'self' "+apiOrigin);
