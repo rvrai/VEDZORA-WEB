@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  live-testing-browser:
+  live-staging-browser:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -20,7 +20,7 @@ jobs:
           npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
           command -v google-chrome
           google-chrome --version
-      - name: Browser smoke at the isolated testing hostname
+      - name: Browser smoke at the isolated staging hostname
         shell: bash
         run: |
           set -euo pipefail
@@ -29,7 +29,7 @@ jobs:
           cat > qa.cjs <<'EOF'
           const assert=require('node:assert/strict');
           const {chromium}=require('playwright');
-          const origin='https://testing.vedzora.com';
+          const origin='https://staging.vedzora.com';
           const bounds=async loc=>{let r=await loc.boundingBox(); assert(r,'missing layout box'); return r};
           const fit=async (page,label)=>{
             const sizes=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));
@@ -63,12 +63,12 @@ jobs:
                 await page.keyboard.press('Escape');
                 await page.waitForFunction(()=>!document.querySelector('.menu-drawer').open);
                 await page.locator('#theme-switch').click();
-                await page.waitForFunction(()=>document.documentElement.dataset.theme==='day');
+                await page.waitForFunction(()=>document.documentElement.dataset.theme==='day'&&!document.documentElement.hasAttribute('data-theme-wipe'));
                 await page.screenshot({path:'screenshots/'+w+'-home-day.png'});
                 await go('/services/');
                 assert.equal(await page.locator('html').getAttribute('data-theme'),'day');
                 await page.locator('#theme-switch').click();
-                await page.waitForFunction(()=>document.documentElement.dataset.theme==='night');
+                await page.waitForFunction(()=>document.documentElement.dataset.theme==='night'&&!document.documentElement.hasAttribute('data-theme-wipe'));
                 await page.locator('.search-jump').click();
                 await page.waitForURL(url=>url.hash==='#service-finder');
                 assert(await page.locator('#service-finder').isVisible());
@@ -115,6 +115,12 @@ jobs:
                     assert.equal(await form.locator('[type=submit]').isEnabled(),false);
                     await Promise.race([initiated,new Promise((_,reject)=>setTimeout(()=>reject(Error('actual request timeout')),5000))]);
                     assert(request&&request.method()==='POST','no actual login request initiated');
+                    await page.waitForFunction(()=>{
+                      const p=document.querySelector('[data-pet-target] [data-pet]');
+                      return p && p.getAnimations().every(a=>a.playState!=='running') && getComputedStyle(p).visibility==='visible';
+                    });
+                    const busyPet=await bounds(form.locator('[data-pet-target] [data-pet]')),busyButton=await bounds(form.locator('[type=submit]'));
+                    assert(busyPet.x>=busyButton.x&&busyPet.x+busyPet.width<=busyButton.x+busyButton.width+1&&busyPet.y>=busyButton.y&&busyPet.y+busyPet.height<=busyButton.y+busyButton.height+1,'settled pet must fit inside the actual progress button');
                     await page.screenshot({path:'screenshots/'+w+'-auth-busy.png',fullPage:true});
                   }finally{release()}
                   const response=await result;
@@ -127,6 +133,10 @@ jobs:
                   assert(await email.evaluate(e=>e===document.activeElement&&e.validity.valueMissing),'native validation did not focus required email');
                 }
                 await page.screenshot({path:'screenshots/'+w+'-auth-settled.png',fullPage:true});
+                await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+                await page.waitForFunction(()=>scrollY+innerHeight>=document.documentElement.scrollHeight-2);
+                const authFooter=await bounds(page.locator('footer')),authDock=await bounds(page.locator('.dock'));
+                assert(authFooter.y+authFooter.height<=authDock.y+2,'auth footer cannot fully clear dock');
                 await go('/');
                 await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
                 await page.waitForFunction(()=>Number(document.querySelector('[data-pet]').style.getPropertyValue('--pet-scroll-progress'))>.99);
@@ -146,7 +156,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: testing-browser-screenshots
+          name: staging-browser-screenshots
           path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
           if-no-files-found: warn
           retention-days: 3
