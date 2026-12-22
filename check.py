@@ -140,6 +140,6 @@ if not os.environ.get('VEDZORA_CONTENT_FILE'):
 glass=(root/'liquid-glass.css').read_text()
 assert 'env(safe-area-inset-bottom,0px)' in glass and 'position:fixed' in glass
 assert ':root[data-theme=day]' in glass and 'prefers-reduced-motion:reduce' in glass
-assert 'mask-composite:intersect' in glass and 'overflow:visible;background:transparent;border:0' in glass
+assert 'mask-composite:intersect' in glass and 'overflow:hidden;overflow:clip;background:transparent;border:0' in glass
 assert 'transparent 52%,var(--bg) 100%' in glass and 'var(--bg) 0%,transparent 18%,transparent 82%,var(--bg) 100%' in glass
 print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')
