@@ -11,11 +11,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Check out exact feature snapshot
-        uses: actions/checkout@v4
-        with:
-          ref: feature/compact-header
-          persist-credentials: false
+      - name: Check out exact feature snapshot (same SHA256 method as release CI)
+        shell: bash
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git fetch --no-tags --depth=1 https://github.com/rvrai/VEDZORA-WEB.git 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
       - name: Build and validate snapshot (never deploy)
         shell: bash
         run: |
