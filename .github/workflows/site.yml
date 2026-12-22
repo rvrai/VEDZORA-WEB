@@ -130,7 +130,7 @@ jobs:
               'BLOG_ENABLED = "off"': 'BLOG_ENABLED = "on"',
               'BLOG_MEDIA_ENABLED = "false"': 'BLOG_MEDIA_ENABLED = "true"',
               'BLOG_AUTH_EMAIL_DAY_CAP = "75"': 'BLOG_AUTH_EMAIL_DAY_CAP = "20"',
-              'BLOG_NATIVE_AUTH_ENABLED = "off"': 'BLOG_NATIVE_AUTH_ENABLED = "on"\nBLOG_AUTH_DIAGNOSTICS = "on"',
+              'BLOG_NATIVE_AUTH_ENABLED = "off"': 'BLOG_NATIVE_AUTH_ENABLED = "on"',
               'APPROVED_STAGING_DOMAIN': 'vedzora-community-staging.rvrai1998.workers.dev',
               'APPROVED_FIREBASE_PROJECT_ID': 'vedzora',
               'APPROVED_ISOLATED_D1_ID': os.environ['STAGING_D1_DATABASE_ID'],
@@ -141,7 +141,7 @@ jobs:
               s = s.replace(before, after)
           assert 'name = "vedzora-community-staging"' in s
           assert 'routes =' not in s and 'APPROVED_' not in s
-          s += '\n[observability]\nenabled = true\nhead_sampling_rate = 1\n'
+          s += '\n[observability]\nenabled = true\nhead_sampling_rate = 0.1\n'
           Path('wrangler.community.staging.toml').write_text(s)
           PY
       - name: Upload staging app secret bindings
@@ -166,21 +166,3 @@ jobs:
           status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://vedzora-community-staging.rvrai1998.workers.dev' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://vedzora-community-staging.rvrai1998.workers.dev/blog/api/drafts)"
           test "$status" = 401
 
-      - name: Probe staging Firebase transport and capture sanitized diagnostic only
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          set +e
-          (timeout 35s npx --yes wrangler@4 tail vedzora-community-staging --format json --method POST --search blog-auth-provider 2>/dev/null | jq -c '.logs[]? | select(.message[0] == "blog-auth-provider") | .message' 2>/dev/null > /tmp/staging-provider-safe.jsonl) &
-          tail_pid=$!
-          sleep 10
-          status="$(curl --silent --show-error --max-time 20 -X POST -H 'Origin: https://vedzora-community-staging.rvrai1998.workers.dev' -H 'Content-Type: application/json' --data '{"email":"rvrai1998+vedzora-staging-diagnostic@gmail.com","password":"not-a-real-password"}' -o /dev/null -w '%{http_code}' https://vedzora-community-staging.rvrai1998.workers.dev/blog/auth/login)"
-          echo "Synthetic nonexistent login status: $status"
-          wait "$tail_pid"
-          if test -s /tmp/staging-provider-safe.jsonl; then
-            cat /tmp/staging-provider-safe.jsonl
-          else
-            echo "No matching diagnostic events were available to this scoped credential."
-          fi
-          rm -f /tmp/staging-provider-safe.jsonl

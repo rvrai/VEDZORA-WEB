@@ -109,24 +109,7 @@ async function providerCall(env,action,fields,fetcher){
   headers:{'Content-Type':'application/json','Accept':'application/json'},
   body:JSON.stringify(fields)
  };
- async function request(target){
-  try{return await fetcher(target.href,init);}
-  catch(error){
-   if(env.BLOG_AUTH_DIAGNOSTICS==='on'){
-    const msg=String(error?.message??'').toLowerCase();
-    const category=/illegal invocation|incompatible receiver/.test(msg)?'invocation':
-     /redirect/.test(msg)?'redirect':
-     /dns|resolve|name resolution/.test(msg)?'dns':
-     /tls|certificate|ssl/.test(msg)?'tls':
-     /timeout|timed out/.test(msg)?'timeout':
-     /connection|network|fetch failed|socket|connect/.test(msg)?'network':
-     /subrequest|not allowed|blocked|denied|forbidden/.test(msg)?'policy':
-     /invalid url|url is not|unsupported protocol/.test(msg)?'url':'other';
-    console.warn('blog-auth-provider',action,'transport_error',error?.name==='TypeError'?'TypeError':'Error',category);
-   }
-   throw error;
-  }
- }
+ async function request(target){return fetcher(target.href,init);}
  let res=await request(dest);
  if(res.status>=300&&res.status<400){
   let next=null,category='missing_location';
@@ -145,21 +128,15 @@ async function providerCall(env,action,fields,fetcher){
     }
    }
   }catch{category='invalid_location';}
-  if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.info('blog-auth-provider',action,'redirect',res.status,category);
   if(category!=='same_endpoint'||!next)issue(503,'Registration and sign-in are temporarily unavailable.');
   // A single validated equivalent Firebase HTTPS endpoint redirect may preserve POST; never forward credentials elsewhere.
   res=await request(next);
   if(res.status>=300&&res.status<400){
-   if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.warn('blog-auth-provider',action,'redirect_limit',res.status);
    issue(503,'Registration and sign-in are temporarily unavailable.');
   }
  }
  let value=null;try{value=await res.json();}catch{}
  const code=firebaseCode(value);
- // Staging-only operational diagnostics: never log provider payloads, URLs, emails, passwords or tokens.
- if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.info('blog-auth-provider',action,'http',res.status,
-  /^[A-Z0-9_]{1,60}$/.test(code)?code:'other',value?'json':'no_json',
-  ['signup','login'].includes(action)?{idTokenPresent:typeof value?.idToken==='string',uidPresent:typeof value?.localId==='string',emailMatches:emailOf(value?.email)===fields.email}:{});
  if(res.status===429||['TOO_MANY_ATTEMPTS_TRY_LATER','QUOTA_EXCEEDED'].includes(code))issue(429,'Too many attempts. Try again later.');
  if(res.status>=500)issue(503,'Registration and sign-in are temporarily unavailable.');
  return {ok:res.ok,value,code};
@@ -286,19 +263,15 @@ export async function serveEmailBlogAuth(req,env,{fetcher=(url,init)=>fetch(url,
 }
 export function createEmailAuthVerifier(env){
  async function verify(headers){
-  let phase='configuration';
   try{
    if(!open(env)||!env.DB||!emailAuthIssuer(env))return response({error:'Unavailable.'},503);
-   phase='cookie';
    const token=cookie({headers});if(!token)return response({error:'Sign in required.'},401);
-   phase='session_lookup';
    const user=await first(env,`SELECT issuer,subject,email FROM blog_email_sessions
     WHERE token_hash=? AND expires_at>? AND issuer=?`,await digest(token),Math.floor(Date.now()/1000),emailAuthIssuer(env));
    if(!user)return response({error:'Sign in required.'},401);
    return response({...user,email_verified:true});
   }catch{
-   if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.warn('blog-api-step','native_verifier',phase);
-   return response({error:'Unavailable.'},503,env.BLOG_AUTH_DIAGNOSTICS==='on'?{'X-Internal-QA-Step':phase}:{});
+   return response({error:'Unavailable.'},503);
   }
  }
  return {
