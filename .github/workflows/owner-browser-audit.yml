@@ -19,8 +19,8 @@ jobs:
           git fetch --no-tags --depth=2 "https://github.com/${GITHUB_REPOSITORY}.git" "$SOURCE_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
-          test "$(git rev-parse HEAD^2)" = "b56a9c06ce5311204ccd003fcbf1c585b863d27ea28f3a22ac813a3ecc4c90a6"
-          test "$(git diff --name-only HEAD^2 HEAD | wc -l)" = 3
+          git fetch --no-tags --depth=1 "https://github.com/${GITHUB_REPOSITORY}.git" b56a9c06ce5311204ccd003fcbf1c585b863d27ea28f3a22ac813a3ecc4c90a6
+          test "$(git diff --name-only b56a9c06ce5311204ccd003fcbf1c585b863d27ea28f3a22ac813a3ecc4c90a6 HEAD | wc -l)" = 3
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

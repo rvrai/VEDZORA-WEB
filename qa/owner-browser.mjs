@@ -16,6 +16,7 @@ async function signin(page){
 }
 const tab=(p,id)=>p.locator('[data-tab="'+id+'"]');
 const expectText=(p,text)=>p.getByText(text,{exact:false}).first().waitFor();
+async function title(page){return (await page.locator('.hero-title .word-copy').allTextContents()).join(' ');}
 async function bounds(page){
  const width=await page.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth}));
  assert.ok(width.width<=width.viewport+2,JSON.stringify(width));
@@ -43,14 +44,14 @@ try{
  await tab(p,'hero').click();await p.getByLabel('Main heading').fill(head);
  await p.getByRole('button',{name:'Save draft'}).click();await expectText(p,'Draft saved privately.');
  await tab(p,'preview').click();await p.frameLocator('iframe').getByRole('heading',{name:new RegExp(head)}).waitFor();
- let visitor=await desktop.newPage();await visitor.goto(pub);assert.ok(!(await visitor.locator('.hero-title').innerText()).includes(head));
+ let visitor=await desktop.newPage();await visitor.goto(pub);assert.ok(!(await title(visitor)).includes(head));
  await p.getByRole('button',{name:'Publish saved draft'}).click();await expectText(p,'Published. The public website now uses');
- await visitor.reload();assert.ok((await visitor.locator('.hero-title').innerText()).includes(head));assert.equal(await visitor.locator('#approach').count(),0);
+ let publicRead=await visitor.reload();assert.equal(publicRead.headers()['x-site-revision'],'2');console.log('Published fixture heading:',await title(visitor));assert.ok((await title(visitor)).includes(head));assert.equal(await visitor.locator('#approach').count(),0);
  await tab(p,'hero').click();await p.getByLabel('Main heading').fill(second);await p.getByRole('button',{name:'Save draft'}).click();await expectText(p,'Draft saved privately.');
  await p.getByRole('button',{name:'Publish saved draft'}).click();await expectText(p,'Published. The public website now uses');
- await visitor.reload();assert.ok((await visitor.locator('.hero-title').innerText()).includes(second));
+ publicRead=await visitor.reload();assert.equal(publicRead.headers()['x-site-revision'],'4');assert.ok((await title(visitor)).includes(second));
  await tab(p,'history').click();await p.getByRole('button',{name:'Restore publication'}).first().click();await expectText(p,'Previous publication restored.');
- await visitor.reload();assert.ok((await visitor.locator('.hero-title').innerText()).includes(head));
+ publicRead=await visitor.reload();assert.equal(publicRead.headers()['x-site-revision'],'5');assert.ok((await title(visitor)).includes(head));
  await tab(p,'moderation').click();await p.getByRole('heading',{name:'Owner moderation'}).waitFor();await expectText(p,'Review queues updated.');
  await p.screenshot({path:'owner-qa-shots/desktop-moderation.png',fullPage:true});await bounds(p);
  await p.getByRole('button',{name:'Sign out'}).click();await p.getByRole('heading',{name:'Owner sign-in'}).waitFor();assert.equal(await p.evaluate(async()=>(await fetch('/owner/api/state')).status),401);await desktop.close();
