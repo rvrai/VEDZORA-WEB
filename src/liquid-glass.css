@@ -394,7 +394,11 @@ a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,
  radial-gradient(ellipse at 84% 38%,var(--feature-glow) 0%,var(--feature-wash) 38%,transparent 88%),var(--bg);
 }
 .home-services::before,.chapter-transition+section#approach::before{
- mask-image:linear-gradient(to bottom,transparent,#000 22%,#000 78%,transparent);
+ mask-image:linear-gradient(to bottom,transparent,#000 22%,#000 78%,transparent),linear-gradient(90deg,transparent 0%,#000 18%,#000 82%,transparent 100%);
+ mask-composite:intersect;
+}
+.hero .stage::before{
+ mask-image:radial-gradient(ellipse at center,#000 0%,#000 34%,transparent 70%);
 }
 .footer{border-top:0;position:relative}
 .footer::before{
