@@ -1,4 +1,4 @@
-name: Isolated compact-header browser QA
+name: Isolated live UI promotion smoke
 on:
   pull_request:
     branches: [testing]
@@ -6,32 +6,11 @@ on:
 permissions:
   contents: read
 jobs:
-  branch-static-visual:
+  live-testing-read-only:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Check out exact feature snapshot (same SHA256 method as release CI)
-        shell: bash
-        run: |
-          set -euo pipefail
-          git init --object-format=sha256
-          git fetch --no-tags --depth=1 https://github.com/rvrai/VEDZORA-WEB.git 816acbf64c813344122a84211ef2fdf9d7928daaff605216affb7166b8120e90
-          git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 816acbf64c813344122a84211ef2fdf9d7928daaff605216affb7166b8120e90
-      - name: Build and validate snapshot (never deploy)
-        shell: bash
-        run: |
-          set -euo pipefail
-          test "$(git rev-parse HEAD)" = 816acbf64c813344122a84211ef2fdf9d7928daaff605216affb7166b8120e90
-          VEDZORA_BLOG_COMMUNITY=1 node build.mjs
-          python3 check.py
-          python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >"$RUNNER_TEMP/vedzora-static.log" 2>&1 &
-          for i in $(seq 1 15); do
-            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
-            sleep 1
-          done
-          curl -fsS http://127.0.0.1:4173/ >/dev/null
       - name: Install isolated test harness
         shell: bash
         run: |
@@ -40,7 +19,7 @@ jobs:
           cd "$RUNNER_TEMP/vedzora-browser-qa"
           npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
           google-chrome --version
-      - name: Render at desktop and mobile sizes against local static preview
+      - name: Read-only live browser checks on testing
         shell: bash
         run: |
           set -euo pipefail
@@ -49,7 +28,7 @@ jobs:
           cat > qa.cjs <<'EOF'
           const assert=require('node:assert/strict');
           const {chromium}=require('playwright');
-          const origin='http://127.0.0.1:4173';
+          const origin='https://testing.vedzora.com';
           const box=async el=>{let b=await el.boundingBox();assert(b);return b;};
           (async()=>{
             const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
@@ -58,7 +37,7 @@ jobs:
                 const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500,serviceWorkers:'block'});
                 const page=await ctx.newPage();
                 await page.route('**/*',r=>r.request().url().startsWith(origin+'/')&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
-                const go=async path=>{let res=await page.goto(origin+path,{waitUntil:'domcontentloaded'});assert(res.ok());};
+                const go=async path=>{let res=await page.goto(origin+path,{waitUntil:'domcontentloaded'});assert(res.ok() && page.url().startsWith(origin+'/'));};
                 const fit=async()=>{const q=await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));assert(q.sw<=q.w+1,'horizontal overflow '+JSON.stringify(q));};
                 await go('/');
                 await page.locator('#theme-switch').waitFor({state:'visible'});
@@ -112,6 +91,12 @@ jobs:
                 assert.equal(await page.locator('.header-tools > *').count(),2);
                 await fit();
                 await page.screenshot({path:'screenshots/'+w+'-work-empty.png',fullPage:true});
+                await go('/blog/author/');
+                await page.locator('[data-blog-auth-form]').waitFor({state:'visible'});
+                assert.equal(await page.locator('[data-blog-auth-form]').count(),1);
+                assert.equal(await page.locator('.header-tools > *').count(),2);
+                assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/i);
+                await page.screenshot({path:'screenshots/'+w+'-auth.png',fullPage:true});
                 console.log('PASS '+w+'x'+h+' — compact header + dock/menu, retained homepage finder, four soft SVG chapter bridges dark/day, no overflow, honest Work empty state/no carousel');
                 await ctx.close();
               }
@@ -123,7 +108,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: compact-header-soft-bridges-work-screenshots
+          name: testing-compact-ui-live-screenshots
           path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
           if-no-files-found: warn
           retention-days: 3
