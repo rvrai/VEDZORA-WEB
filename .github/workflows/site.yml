@@ -1,7 +1,7 @@
 name: Validate and deploy Vedzora
 on:
   push:
-    branches: [main]
+    branches: [production, staging, testing]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -59,7 +59,7 @@ jobs:
           if-no-files-found: error
   deploy:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/production' &&
       vars.VEDZORA_AUTO_DEPLOY == 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: check
@@ -82,9 +82,9 @@ jobs:
   deploy-community-staging:
     if: >-
       github.repository == 'rvrai/VEDZORA-WEB' &&
-      github.ref == 'refs/heads/vedzora-blog-section' &&
-      github.event_name == 'workflow_dispatch' &&
-      !inputs.publish
+      github.ref == 'refs/heads/staging' &&
+      vars.VEDZORA_STAGING_DEPLOY == 'true' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.publish))
     needs: check
     environment: community-staging
     runs-on: ubuntu-latest
@@ -117,23 +117,26 @@ jobs:
         env:
           STAGING_D1_DATABASE_ID: ${{ vars.STAGING_D1_DATABASE_ID }}
           STAGING_KV_NAMESPACE_ID: ${{ vars.STAGING_KV_NAMESPACE_ID }}
+          STAGING_FIREBASE_PROJECT_ID: ${{ vars.STAGING_FIREBASE_PROJECT_ID }}
+          STAGING_SCHEMA_VERSION: ${{ vars.STAGING_SCHEMA_VERSION }}
         run: |
           test "$STAGING_D1_DATABASE_ID" = "6839c1ef-67cd-410c-af71-38dd36240899"
           test "$STAGING_KV_NAMESPACE_ID" = "91048ccdaf2c470091d1dbe54e49ed84"
           [[ "$STAGING_D1_DATABASE_ID" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
           [[ "$STAGING_KV_NAMESPACE_ID" =~ ^[a-f0-9]{32}$ ]]
+          test "$STAGING_SCHEMA_VERSION" = "0008"
+          [[ "$STAGING_FIREBASE_PROJECT_ID" =~ ^vedzora-staging(-[a-z0-9]+)?$ ]]
           python3 - <<'PY'
           import os
           from pathlib import Path
           s = Path('wrangler.community.example.toml').read_text()
           replacements = {
-              'workers_dev = false': 'workers_dev = true',
               'BLOG_ENABLED = "off"': 'BLOG_ENABLED = "on"',
-              'BLOG_NATIVE_AUTH_ENABLED = "off"': 'BLOG_NATIVE_AUTH_ENABLED = "on"',
               'BLOG_MEDIA_ENABLED = "false"': 'BLOG_MEDIA_ENABLED = "true"',
               'BLOG_AUTH_EMAIL_DAY_CAP = "75"': 'BLOG_AUTH_EMAIL_DAY_CAP = "20"',
-              'APPROVED_STAGING_DOMAIN': 'vedzora-community-staging.rvrai1998.workers.dev',
-              'APPROVED_FIREBASE_PROJECT_ID': 'vedzora',
+              'BLOG_NATIVE_AUTH_ENABLED = "off"': 'BLOG_NATIVE_AUTH_ENABLED = "on"',
+              'APPROVED_STAGING_DOMAIN': 'staging.vedzora.com',
+              'APPROVED_FIREBASE_PROJECT_ID': os.environ['STAGING_FIREBASE_PROJECT_ID'],
               'APPROVED_ISOLATED_D1_ID': os.environ['STAGING_D1_DATABASE_ID'],
               'APPROVED_FREE_KV_NAMESPACE_ID': os.environ['STAGING_KV_NAMESPACE_ID'],
           }
@@ -142,6 +145,7 @@ jobs:
               s = s.replace(before, after)
           assert 'name = "vedzora-community-staging"' in s
           assert 'routes =' not in s and 'APPROVED_' not in s
+          s += '\n[observability]\nenabled = false\n'
           Path('wrangler.community.staging.toml').write_text(s)
           PY
       - name: Upload staging app secret bindings
@@ -162,6 +166,106 @@ jobs:
           command: deploy --config wrangler.community.staging.toml
       - name: Verify staging homepage and unauthenticated gate
         run: |
-          curl --fail --silent --show-error --max-time 30 https://vedzora-community-staging.rvrai1998.workers.dev/blog/ | grep -i 'blog'
-          status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://vedzora-community-staging.rvrai1998.workers.dev' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://vedzora-community-staging.rvrai1998.workers.dev/blog/api/drafts)"
+          page="$(curl --fail --silent --show-error --max-time 30 https://staging.vedzora.com/blog/)"
+          grep -qi 'blog' <<< "$page"
+          grep -qi 'noindex' <<< "$page"
+          status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://staging.vedzora.com' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://staging.vedzora.com/blog/api/drafts)"
           test "$status" = 401
+
+
+  deploy-community-testing:
+    if: >-
+      github.repository == 'rvrai/VEDZORA-WEB' &&
+      github.ref == 'refs/heads/testing' &&
+      vars.VEDZORA_TESTING_DEPLOY == 'true' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.publish))
+    needs: check
+    environment: community-testing
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vedzora-community-testing
+      cancel-in-progress: false
+    steps:
+      - name: Check out the exact validated commit
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          case "$SOURCE_SHA" in
+            (*[!0-9a-f]*) exit 1 ;;
+          esac
+          case "${#SOURCE_SHA}" in
+            (40) format=sha1 ;;
+            (64) format=sha256 ;;
+            (*) exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git fetch --no-tags --depth=1 https://github.com/rvrai/VEDZORA-WEB.git "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build noindex community preview
+        run: VEDZORA_BLOG_COMMUNITY=1 node build.mjs && python3 check.py
+      - name: Render isolated testing configuration
+        env:
+          TESTING_D1_DATABASE_ID: ${{ vars.TESTING_D1_DATABASE_ID }}
+          TESTING_KV_NAMESPACE_ID: ${{ vars.TESTING_KV_NAMESPACE_ID }}
+          TESTING_FIREBASE_PROJECT_ID: ${{ vars.TESTING_FIREBASE_PROJECT_ID }}
+          TESTING_SCHEMA_VERSION: ${{ vars.TESTING_SCHEMA_VERSION }}
+        run: |
+          test "$TESTING_D1_DATABASE_ID" != "6839c1ef-67cd-410c-af71-38dd36240899"
+          test "$TESTING_KV_NAMESPACE_ID" != "91048ccdaf2c470091d1dbe54e49ed84"
+          [[ "$TESTING_D1_DATABASE_ID" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
+          [[ "$TESTING_KV_NAMESPACE_ID" =~ ^[a-f0-9]{32}$ ]]
+          test "$TESTING_SCHEMA_VERSION" = "0008"
+          [[ "$TESTING_FIREBASE_PROJECT_ID" =~ ^vedzora-testing(-[a-z0-9]+)?$ ]]
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          s = Path('wrangler.community.example.toml').read_text()
+          replacements = {
+              'BLOG_ENABLED = "off"': 'BLOG_ENABLED = "on"',
+              'BLOG_MEDIA_ENABLED = "false"': 'BLOG_MEDIA_ENABLED = "true"',
+              'BLOG_AUTH_EMAIL_DAY_CAP = "75"': 'BLOG_AUTH_EMAIL_DAY_CAP = "20"',
+              'BLOG_NATIVE_AUTH_ENABLED = "off"': 'BLOG_NATIVE_AUTH_ENABLED = "on"',
+              'APPROVED_STAGING_DOMAIN': 'testing.vedzora.com',
+              'APPROVED_FIREBASE_PROJECT_ID': os.environ['TESTING_FIREBASE_PROJECT_ID'],
+              'APPROVED_ISOLATED_D1_ID': os.environ['TESTING_D1_DATABASE_ID'],
+              'APPROVED_FREE_KV_NAMESPACE_ID': os.environ['TESTING_KV_NAMESPACE_ID'],
+          }
+          s = s.replace('vedzora-community-staging', 'vedzora-community-testing')
+          for n in range(1002,1008):
+              s = s.replace(f'namespace_id = "{n}"', f'namespace_id = "{n+100}"')
+          for before, after in replacements.items():
+              assert s.count(before) == 1, before
+              s = s.replace(before, after)
+          assert 'name = "vedzora-community-testing"' in s
+          assert 'routes =' not in s and 'APPROVED_' not in s
+          s += '\n[observability]\nenabled = false\n'
+          Path('wrangler.community.testing.toml').write_text(s)
+          PY
+      - name: Upload testing app secret bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.TESTING_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.TESTING_CLOUDFLARE_ACCOUNT_ID }}
+          BLOG_FIREBASE_API_KEY: ${{ secrets.TESTING_FIREBASE_API_KEY }}
+          BLOG_OWNER_EMAILS: ${{ secrets.TESTING_BLOG_OWNER_EMAILS }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$BLOG_FIREBASE_API_KEY" && test -n "$BLOG_OWNER_EMAILS"
+          node -e 'process.stdout.write(JSON.stringify({BLOG_FIREBASE_API_KEY:process.env.BLOG_FIREBASE_API_KEY,BLOG_OWNER_EMAILS:process.env.BLOG_OWNER_EMAILS}))' | npx --yes wrangler@4 secret bulk --config wrangler.community.testing.toml
+      - name: Deploy only the isolated testing Worker
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.TESTING_CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ vars.TESTING_CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy --config wrangler.community.testing.toml
+      - name: Verify testing homepage and unauthenticated gate
+        run: |
+          page="$(curl --fail --silent --show-error --max-time 30 https://testing.vedzora.com/blog/)"
+          grep -qi 'blog' <<< "$page"
+          grep -qi 'noindex' <<< "$page"
+          status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://testing.vedzora.com' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://testing.vedzora.com/blog/api/drafts)"
+          test "$status" = 401
+
