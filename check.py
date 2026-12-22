@@ -37,6 +37,7 @@ if blog_live:
     assert 'class="author-entry-layout"' in author and 'class="author-story"' in author
     assert 'data-author-view="loading"' in author and 'data-author-heading' in author
     assert author.count('id="blog-auth-email"')==1 and author.count('id="blog-auth-password"')==1
+    assert author.count('data-pet-target')==1 and 'class="auth-real-progress" aria-hidden="true"' in author
     assert 'data-password-toggle aria-label="Show password" aria-pressed="false" aria-controls="blog-auth-password"' in author
     assert 'data-password-hint' in author and 'data-auth-motion' in author
     assert 'Check your inbox' in author and 'data-blog-auth-notice' in author
@@ -62,6 +63,8 @@ for f in pages:
     assert 'class="desktop"' not in s and 'class="dock" aria-label="Primary navigation"' in s,f
     assert 'class="mobile menu-drawer"' in s and 'id="theme-switch"' in s and 'aria-label="Find a service"' in s,f
     assert 'src="/theme-init.js"' in s and 'src="/design-shell.mjs"' in s and 'href="/liquid-glass.css"' in s,f
+    assert s.count('data-pet-anchor aria-hidden="true"')==1 and s.count('data-pet aria-hidden="true"')==1,f
+    assert 'href="/pet.css"' in s and 'src="/pet.mjs"' in s and 'class="pet-sprite"' in s,f
     for k in ('name="description"','name="viewport"','Content-Security-Policy'):
         assert k in s,(f,k)
 for f,p in parsed.items():
