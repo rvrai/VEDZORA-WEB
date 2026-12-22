@@ -51,7 +51,7 @@ test('upload uses zero-based exact chunks and never completes after a failed par
  assert.notEqual(records[0][1].request_key,key);
  assert.equal(records.some(x=>x[0]==='finish'),false);
 });
-import {authPayload,authErrorMessage,createBlogAuthApi,mountBlogAuth} from './src/blog-auth-ui.mjs';
+import {authPayload,authErrorMessage,createBlogAuthApi,mountBlogAuth,authLayoutDelta} from './src/blog-auth-ui.mjs';
 test('account requests use first-party URLs with exact password; remote redirects are ignored',async()=>{
  const calls=[];
  const auth=createBlogAuthApi(async(url,opts)=>{
@@ -76,35 +76,59 @@ test('verification and rate limits use safe explanatory text, never raw backend 
  assert.match(authErrorMessage('login',401),/Check your email and password/);
  assert.match(authErrorMessage('signup',429),/wait/);
 });
-test('signup returns to first-party login and focuses link instructions instead of asking for a code',async()=>{
+test('single account card morphs modes with stable fields; password never remains visible across a switch',async()=>{
  const element=()=>({dataset:{},value:'',hidden:false,disabled:false,attrs:new Map(),listeners:new Map(),
-  setAttribute(k,v){this.attrs.set(k,v);},addEventListener(k,v){this.listeners.set(k,v);},focus(){assert.equal(this.disabled,false);this.focused=true;}
+  setAttribute(k,v){this.attrs.set(k,v);},removeAttribute(k){this.attrs.delete(k);},addEventListener(k,v){this.listeners.set(k,v);},
+  focus(){assert.equal(this.disabled,false);this.focused=true;},querySelector(){return null;}
  });
- const template=(mode)=>{
-  const email=element(),secret=element(),button=element(),form=element();
-  email.name='email';secret.name='password';button.dataset.idleText='Submit '+mode;form.dataset.blogAuthForm=mode;
-  form.querySelectorAll=()=>[email,secret];form.querySelector=()=>button;
-  const tab=element();tab.dataset.blogAuthMode=mode;return {form,email,secret,tab,button};
- };
- const signup=template('signup'),login=template('login'),rows=[signup,login],status=element(),notice=element(),heading=element();
- const widget=element();widget.hidden=notice.hidden=true;widget.querySelector=s=>s.includes('notice')?notice:status;notice.querySelector=()=>heading;
- widget.querySelectorAll=selector=>rows.map(row=>selector==='[data-blog-auth-form]'?row.form:row.tab);
+ const form=element(),email=element(),secret=element(),button=element(),buttonLabel=element(),eye=element(),eyeLabel=element(),hint=element(),passwordLabel=element();
+ const signup=element(),login=element(),signupLine=element(),loginLine=element();
+ signup.dataset.blogAuthMode='signup';login.dataset.blogAuthMode='login';signup.closest=()=>signupLine;login.closest=()=>loginLine;
+ secret.type='password';button.querySelector=()=>buttonLabel;eye.querySelector=()=>eyeLabel;
+ const formNodes={'[name=email]':email,'[name=password]':secret,'[data-password-toggle]':eye,'[data-password-field-label]':passwordLabel,'[data-password-hint]':hint,'[type=submit]':button};
+ form.querySelector=selector=>formNodes[selector];
+ const widget=element(),status=element(),notice=element(),noticeHeading=element(),heading=element(),description=element();
+ widget.hidden=notice.hidden=true;notice.querySelector=()=>noticeHeading;
+ widget.querySelector=selector=>({'[data-blog-auth-form]':form,'[data-blog-auth-status]':status,'[data-blog-auth-notice]':notice}[selector]);
+ widget.querySelectorAll=()=>[signup,login];widget.closest=()=>({querySelector:s=>s.includes('heading')?heading:description});
  let failed=false,completions=0;const calls=[];
  const send=async(mode,payload)=>{calls.push([mode,payload]);if(failed)throw Error('Verify your email using the link we sent.');return {ok:true};};
  mountBlogAuth(widget,send,async()=>{completions++;});
- assert.equal(widget.hidden,false);assert.equal(notice.hidden,true);assert.equal(login.form.hidden,false);
- signup.tab.listeners.get('click')();
- signup.email.value='sample@example.test';signup.secret.value='synthetic passphrase';
- await signup.form.listeners.get('submit')({preventDefault(){}});
- assert.equal(signup.secret.value,'');assert.equal(login.form.hidden,false);assert.equal(signup.form.hidden,true);assert.equal(login.email.value,'sample@example.test');
- assert.equal(notice.hidden,false);assert.equal(heading.focused,true);assert.match(status.textContent,/verification link/);assert.equal(completions,0);
- failed=true;login.secret.value='synthetic passphrase';
- await login.form.listeners.get('submit')({preventDefault(){}});
- assert.equal(login.secret.value,'');assert.equal(login.form.attrs.get('aria-busy'),'false');assert.equal(login.secret.focused,true);
- failed=false;login.secret.value='synthetic passphrase';
- await login.form.listeners.get('submit')({preventDefault(){}});
- assert.equal(login.secret.value,'');assert.equal(completions,1);
+ assert.equal(widget.hidden,false);assert.equal(notice.hidden,true);assert.equal(form.dataset.blogAuthForm,'login');assert.equal(heading.textContent,'Welcome back.');
+ email.value='sample@example.test';secret.value='synthetic passphrase';
+ eye.listeners.get('click')();assert.equal(secret.type,'text');assert.equal(eye.attrs.get('aria-pressed'),'true');
+ signup.listeners.get('click')();assert.equal(form.dataset.blogAuthForm,'signup');assert.equal(heading.textContent,'Create your account.');
+ assert.equal(secret.type,'password');assert.equal(secret.value,'synthetic passphrase');assert.equal(email.value,'sample@example.test');
+ assert.equal(secret.attrs.get('minlength'),'12');assert.equal(secret.attrs.get('autocomplete'),'new-password');assert.equal(hint.hidden,false);
+ login.listeners.get('click')();assert.equal(secret.value,'synthetic passphrase');assert.equal(secret.attrs.has('minlength'),false);assert.equal(hint.hidden,true);
+ signup.listeners.get('click')();eye.listeners.get('click')();
+ await form.listeners.get('submit')({preventDefault(){}});
+ assert.equal(secret.value,'');assert.equal(secret.type,'password');assert.equal(form.dataset.blogAuthForm,'login');assert.equal(email.value,'sample@example.test');
+ assert.equal(notice.hidden,false);assert.equal(noticeHeading.focused,true);assert.match(status.textContent,/verification link/);assert.equal(status.attrs.get('data-feedback'),'success');assert.equal(completions,0);
+ assert.equal(calls[0][1].password,'synthetic passphrase');
+ failed=true;secret.value='synthetic passphrase';
+ await form.listeners.get('submit')({preventDefault(){}});
+ assert.equal(secret.value,'');assert.equal(form.attrs.get('aria-busy'),'false');assert.equal(secret.focused,true);assert.equal(status.attrs.get('data-feedback'),'caution');
+ failed=false;secret.value='synthetic passphrase';
+ await form.listeners.get('submit')({preventDefault(){}});
+ assert.equal(secret.value,'');assert.equal(completions,1);
  assert.deepEqual(calls.map(([mode])=>mode),['signup','login','login']);
+ assert.deepEqual(authLayoutDelta({left:10,top:15},{left:10,top:65}),{x:0,y:-50});
+});
+test('single auth submit disables all controls and cannot start duplicate requests while pending',async()=>{
+ const item=()=>({dataset:{},attrs:new Map(),listeners:new Map(),value:'',setAttribute(k,v){this.attrs.set(k,v);},removeAttribute(k){this.attrs.delete(k);},addEventListener(k,v){this.listeners.set(k,v);},focus(){},querySelector(){return null;}});
+ const form=item(),email=item(),secret=item(),eye=item(),label=item(),hint=item(),submit=item(),submitLabel=item(),status=item(),notice=item(),signup=item(),login=item();
+ signup.dataset.blogAuthMode='signup';login.dataset.blogAuthMode='login';submit.querySelector=()=>submitLabel;
+ form.querySelector=s=>({'[name=email]':email,'[name=password]':secret,'[data-password-toggle]':eye,'[data-password-field-label]':label,'[data-password-hint]':hint,'[type=submit]':submit}[s]);
+ const widget={querySelector:s=>({'[data-blog-auth-form]':form,'[data-blog-auth-status]':status,'[data-blog-auth-notice]':notice}[s]),querySelectorAll:()=>[signup,login]};
+ let resolve,calls=0;
+ mountBlogAuth(widget,async()=>{calls++;return new Promise(done=>resolve=done);},async()=>{});
+ email.value='sample@example.test';secret.value='synthetic password';
+ const event={preventDefault(){}},first=form.listeners.get('submit')(event);
+ assert.equal(secret.value,'');assert.equal(eye.disabled,true);assert.equal(submit.disabled,true);assert.equal(signup.disabled,true);
+ assert.equal(status.attrs.get('data-feedback'),'busy');await form.listeners.get('submit')(event);
+ signup.listeners.get('click')();assert.equal(form.dataset.blogAuthForm,'login');assert.equal(calls,1);
+ resolve({ok:true});await first;assert.equal(eye.disabled,false);assert.equal(submit.disabled,false);
 });
 
 test('concurrent authenticated 401s share one same-origin cookie refresh and each retry at most once',async()=>{

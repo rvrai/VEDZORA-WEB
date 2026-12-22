@@ -32,7 +32,13 @@ if blog_live:
     assert 'class="author-workspace" hidden' in author and 'class="author-upload"' in author
     assert 'name="robots" content="noindex' in author and author.count('data-format=')==11
     assert 'Photos are compressed to WebP before uploading' in author
-    assert 'data-blog-auth-form="signup"' in author and 'data-blog-auth-form="login"' in author
+    assert author.count('data-blog-auth-form=')==1 and 'data-blog-auth-form="login"' in author
+    assert 'data-blog-auth-mode="signup"' in author and 'data-blog-auth-mode="login"' in author
+    assert 'class="author-entry-layout"' in author and 'class="author-story"' in author
+    assert 'data-author-view="loading"' in author and 'data-author-heading' in author
+    assert author.count('id="blog-auth-email"')==1 and author.count('id="blog-auth-password"')==1
+    assert 'data-password-toggle aria-label="Show password" aria-pressed="false" aria-controls="blog-auth-password"' in author
+    assert 'data-password-hint' in author and 'data-auth-motion' in author
     assert 'Check your inbox' in author and 'data-blog-auth-notice' in author
     assert 'data-blog-auth-form="verify"' not in author and 'one-time-code' not in author
     assert 'Continue with Google' not in author

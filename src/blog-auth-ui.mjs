@@ -39,65 +39,114 @@ export function createBlogAuthApi(fetcher=globalThis.fetch?.bind(globalThis)){
   return {ok:true};
  };
 }
+// First/last layout measurement, relative to the same account card.
+export function authLayoutDelta(before,after){
+ if(!before||!after)return {x:0,y:0};
+ const x=before.left-after.left,y=before.top-after.top;
+ return {x:Number.isFinite(x)?x:0,y:Number.isFinite(y)?y:0};
+}
 export function mountBlogAuth(widget,send=createBlogAuthApi(),onSessionChange=()=>location.reload()){
- const forms=[...widget.querySelectorAll('[data-blog-auth-form]')],tabs=[...widget.querySelectorAll('[data-blog-auth-mode]')];
+ const form=widget.querySelector('[data-blog-auth-form]'),switches=[...widget.querySelectorAll('[data-blog-auth-mode]')];
  const status=widget.querySelector('[data-blog-auth-status]'),notice=widget.querySelector('[data-blog-auth-notice]');
- if(!forms.length||!tabs.length||!status||!notice)return;
- let active='login',busy=false,lastEmail='';
- const fields=form=>[...form.querySelectorAll('input')];
- const input=(form,name)=>fields(form).find(field=>field.name===name);
- const activeForm=()=>forms.find(form=>form.dataset.blogAuthForm===active);
- const clearSecret=form=>{const secret=input(form,'password');if(secret)secret.value='';};
- function mode(name,{focus=false,keepStatus=false}={}){
-  const form=forms.find(part=>part.dataset.blogAuthForm===name);
-  if(!form)return;
-  active=name;
-  for(const other of forms){other.hidden=other!==form;clearSecret(other);}
-  const email=input(form,'email');
-  if(email&&lastEmail)email.value=lastEmail;
-  for(const tab of tabs)tab.setAttribute('aria-pressed',String(tab.dataset.blogAuthMode===name));
-  if(!keepStatus)status.textContent='';
-  if(focus)(email?.value?(input(form,'password')||email):email)?.focus();
+ if(!form||!switches.length||!status||!notice)return;
+ const email=form.querySelector('[name=email]'),secret=form.querySelector('[name=password]');
+ const visibility=form.querySelector('[data-password-toggle]'),passwordLabel=form.querySelector('[data-password-field-label]');
+ const hint=form.querySelector('[data-password-hint]'),submit=form.querySelector('[type=submit]'),submitLabel=submit?.querySelector('[data-auth-submit-label]');
+ if(!email||!secret||!visibility||!passwordLabel||!hint||!submit||!submitLabel)return;
+ const entry=widget.closest?.('.author-entry');
+ const heading=entry?.querySelector('[data-author-heading]'),description=entry?.querySelector('[data-author-description]');
+ const media=widget.ownerDocument?.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)');
+ let active='login',busy=false,animations=[];
+ const cancelMotion=()=>{for(const animation of animations)animation.cancel();animations=[];};
+ const snapshot=()=>{
+  cancelMotion();
+  if(!entry?.animate||!media||media.matches)return null;
+  const card=entry.getBoundingClientRect();
+  return {card,blocks:[...entry.querySelectorAll('[data-auth-motion]')].map(element=>{
+   const rect=element.getBoundingClientRect();
+   return {element,rect:{left:rect.left-card.left,top:rect.top-card.top}};
+  })};
+ };
+ const morph=(first)=>{
+  if(!first||media?.matches)return;
+  const last=entry.getBoundingClientRect(),options={duration:320,easing:'cubic-bezier(.2,.78,.26,1)'};
+  // Real card geometry changes while stable control nodes move, without a reload.
+  if(Math.abs(first.card.height-last.height)>1)animations.push(entry.animate([{height:first.card.height+'px'},{height:last.height+'px'}],options));
+  for(const {element,rect} of first.blocks){
+   const finish=element.getBoundingClientRect(),delta=authLayoutDelta(rect,{left:finish.left-last.left,top:finish.top-last.top});
+   if((Math.abs(delta.x)>1||Math.abs(delta.y)>1)&&element.animate)animations.push(element.animate([{transform:'translate('+delta.x+'px,'+delta.y+'px)'},{transform:'none'}],options));
+  }
+ };
+ media?.addEventListener?.('change',()=>{if(media.matches)cancelMotion();});
+ const showSecret=(shown=false)=>{
+  secret.type=shown?'text':'password';
+  visibility.setAttribute('aria-pressed',String(shown));
+  const label=visibility.querySelector('[data-password-label]');
+  if(label)label.textContent=shown?'Hide':'Show';
+ };
+ const clearSecret=()=>{secret.value='';showSecret(false);};
+ const setStatus=(message,state='neutral')=>{status.setAttribute('data-feedback',state);status.textContent=message;};
+ function mode(name,{focus=false,keepStatus=false,animate=false,verification=false}={}){
+  if(name!=='signup'&&name!=='login')return;
+  const first=animate?snapshot():null;
+  const signup=name==='signup';
+  active=name;form.dataset.blogAuthForm=name;
+  // Keep the same actual field nodes and values during an explicit mode change.
+  // Conceal passwords when switching, and still erase them before sending.
+  showSecret(false);
+  secret.setAttribute('autocomplete',signup?'new-password':'current-password');
+  secret.setAttribute('placeholder',signup?'At least 12 characters':'Enter your password');
+  if(signup){secret.setAttribute('minlength','12');secret.setAttribute('aria-describedby','blog-password-help');}
+  else{secret.removeAttribute('minlength');secret.removeAttribute('aria-describedby');}
+  passwordLabel.textContent=signup?'Choose a password':'Password';
+  hint.hidden=!signup;
+  submit.dataset.idleText=signup?'Create account':'Sign in';
+  submitLabel.textContent=submit.dataset.idleText;
+  for(const control of switches){
+   const line=control.closest?.('[data-auth-switch-line]');
+   if(line)line.hidden=control.dataset.blogAuthMode===name;
+  }
+  if(heading)heading.textContent=signup?'Create your account.':'Welcome back.';
+  if(description)description.textContent=signup?'Join Vedzora to save drafts and share engineering notes after verifying your email.':'Sign in to your Vedzora author workspace.';
+  if(signup)notice.hidden=true;
+  if(verification)notice.hidden=false;
+  if(!keepStatus)setStatus('');
+  morph(first);
+  if(focus)(email.value?secret:email).focus();
  }
- function setBusy(form,value){
+ function setBusy(value){
   busy=value;form.setAttribute('aria-busy',String(value));
-  for(const tab of tabs)tab.disabled=value;
-  for(const field of fields(form))field.disabled=value;
-  const button=form.querySelector('[type=submit]');
-  button.disabled=value;
-  button.textContent=value?'Please wait…':button.dataset.idleText;
+  for(const control of switches)control.disabled=value;
+  email.disabled=secret.disabled=visibility.disabled=submit.disabled=value;
+  submitLabel.textContent=value?'Please wait…':submit.dataset.idleText;
  }
- for(const tab of tabs)tab.addEventListener('click',()=>{
-  if(busy)return;
-  const email=input(activeForm(),'email');
-  if(email?.value.trim())lastEmail=email.value.trim();
-  mode(tab.dataset.blogAuthMode,{focus:true});
+ visibility.hidden=false;
+ visibility.addEventListener('click',()=>{if(!busy)showSecret(secret.type==='password');});
+ for(const control of switches)control.addEventListener('click',()=>{
+  if(!busy&&control.dataset.blogAuthMode!==active)mode(control.dataset.blogAuthMode,{focus:true,animate:true});
  });
- for(const form of forms)form.addEventListener('submit',async(event)=>{
-  event.preventDefault();if(busy||form.hidden)return;
-  const name=form.dataset.blogAuthForm;
-  const data=authPayload(name,Object.fromEntries(fields(form).map(field=>[field.name,field.value])));
-  if(!data){status.textContent=name==='signup'?'Use a valid email and a password with at least 12 characters and no more than 72 bytes.':'Enter your email and password.';return;}
-  lastEmail=data.email;
-  setBusy(form,true);clearSecret(form);status.textContent='';
+ form.addEventListener('submit',async(event)=>{
+  event.preventDefault();if(busy)return;
+  const name=active,data=authPayload(name,{email:email.value,password:secret.value});
+  if(!data){setStatus(name==='signup'?'Use a valid email and a password with at least 12 characters and no more than 72 bytes.':'Enter your email and password.','caution');return;}
+  setBusy(true);clearSecret();setStatus(name==='signup'?'Requesting a verification link…':'Checking your credentials…','busy');
   let failed=false;
   try{
    await send(name,data);
    if(name==='signup'){
-    notice.hidden=false;
-    status.textContent='Check your inbox for a verification link.';
-    mode('login',{focus:false,keepStatus:true});
+    setStatus('Check your inbox for a verification link.','success');
+    mode('login',{keepStatus:true,animate:true,verification:true});
     notice.querySelector('h3')?.focus();
    }else{
-    status.textContent='Signed in. Opening your workspace…';
+    setStatus('Signed in. Opening your workspace…','success');
     await onSessionChange();
    }
   }catch(error){
-   status.textContent=typeof error?.message==='string'?error.message.slice(0,240):authErrorMessage(name,0);
+   setStatus(typeof error?.message==='string'?error.message.slice(0,240):authErrorMessage(name,0),'caution');
    failed=true;
   }finally{
-   setBusy(form,false);
-   if(failed)(input(form,'password')||input(form,'email'))?.focus();
+   setBusy(false);
+   if(failed)secret.focus();
   }
  });
  mode('login');widget.hidden=false;
