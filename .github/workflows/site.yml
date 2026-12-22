@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check build.mjs && node --check src/studio.js
-      - run: node --test admin/worker.test.mjs motion.test.mjs service-finder.test.mjs pointer-motion.test.mjs blog-ui.test.mjs blog-format.test.mjs blog-photo.test.mjs admin/blog-api.test.mjs admin/blog-uploads.test.mjs admin/blog-attachments.test.mjs admin/blog-email-auth.test.mjs
+      - run: node --test admin/worker.test.mjs motion.test.mjs service-finder.test.mjs pointer-motion.test.mjs blog-ui.test.mjs blog-format.test.mjs blog-photo.test.mjs admin/blog-api.test.mjs admin/blog-uploads.test.mjs admin/blog-attachments.test.mjs admin/blog-email-auth.test.mjs admin/site-owner.test.mjs
       - run: node build.mjs && python3 check.py
       - name: Verify opt-in community site without enabling production
         run: VEDZORA_BLOG_COMMUNITY=1 node build.mjs && python3 check.py
@@ -147,11 +147,12 @@ jobs:
           PRODUCTION_KV_NAMESPACE_ID: ${{ vars.PRODUCTION_KV_NAMESPACE_ID }}
           PRODUCTION_FIREBASE_PROJECT_ID: ${{ vars.PRODUCTION_FIREBASE_PROJECT_ID }}
           PRODUCTION_SCHEMA_VERSION: ${{ vars.PRODUCTION_SCHEMA_VERSION }}
+          PRODUCTION_SITE_ADMIN_READY: ${{ vars.PRODUCTION_SITE_ADMIN_READY }}
         run: |
           test "$PRODUCTION_D1_DATABASE_ID" = "55805366-08b0-4f83-a5d3-97f4b7a00a41"
           test "$PRODUCTION_KV_NAMESPACE_ID" = "a8eb7d3faee34e74a8f8b27af4f69c74"
           test "$PRODUCTION_FIREBASE_PROJECT_ID" = "vedzora"
-          test "$PRODUCTION_SCHEMA_VERSION" = "0008"
+          [[ "$PRODUCTION_SCHEMA_VERSION" = "0008" || "$PRODUCTION_SCHEMA_VERSION" = "0009" ]]
           python3 - <<'PY'
           import os
           from pathlib import Path
@@ -183,6 +184,7 @@ jobs:
           s += '\n[observability]\nenabled = false\n'
           Path('wrangler.community.production.toml').write_text(s)
           PY
+          python3 scripts/configure-site-owner.py wrangler.community.production.toml production "$PRODUCTION_SITE_ADMIN_READY" "$PRODUCTION_SCHEMA_VERSION"
       - name: Deploy production Worker with required secrets atomically
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
@@ -265,12 +267,13 @@ jobs:
           STAGING_KV_NAMESPACE_ID: ${{ vars.STAGING_KV_NAMESPACE_ID }}
           STAGING_FIREBASE_PROJECT_ID: ${{ vars.STAGING_FIREBASE_PROJECT_ID }}
           STAGING_SCHEMA_VERSION: ${{ vars.STAGING_SCHEMA_VERSION }}
+          STAGING_SITE_ADMIN_READY: ${{ vars.STAGING_SITE_ADMIN_READY }}
         run: |
           test "$STAGING_D1_DATABASE_ID" = "6839c1ef-67cd-410c-af71-38dd36240899"
           test "$STAGING_KV_NAMESPACE_ID" = "91048ccdaf2c470091d1dbe54e49ed84"
           [[ "$STAGING_D1_DATABASE_ID" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
           [[ "$STAGING_KV_NAMESPACE_ID" =~ ^[a-f0-9]{32}$ ]]
-          test "$STAGING_SCHEMA_VERSION" = "0008"
+          [[ "$STAGING_SCHEMA_VERSION" = "0008" || "$STAGING_SCHEMA_VERSION" = "0009" ]]
           [[ "$STAGING_FIREBASE_PROJECT_ID" =~ ^vedzora-staging(-[a-z0-9]+)?$ ]]
           python3 - <<'PY'
           import os
@@ -294,6 +297,7 @@ jobs:
           s += '\n[observability]\nenabled = false\n'
           Path('wrangler.community.staging.toml').write_text(s)
           PY
+          python3 scripts/configure-site-owner.py wrangler.community.staging.toml staging "$STAGING_SITE_ADMIN_READY" "$STAGING_SCHEMA_VERSION"
       - name: Upload staging app secret bindings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
@@ -371,10 +375,11 @@ jobs:
           TESTING_KV_NAMESPACE_ID: ${{ vars.TESTING_KV_NAMESPACE_ID }}
           TESTING_FIREBASE_PROJECT_ID: ${{ vars.TESTING_FIREBASE_PROJECT_ID }}
           TESTING_SCHEMA_VERSION: ${{ vars.TESTING_SCHEMA_VERSION }}
+          TESTING_SITE_ADMIN_READY: ${{ vars.TESTING_SITE_ADMIN_READY }}
         run: |
           test "$TESTING_D1_DATABASE_ID" = "9c5138a4-6d3c-4ae0-bd96-5266602b03a4"
           test "$TESTING_KV_NAMESPACE_ID" = "c3328c2c2502496985397e3bff5ce001"
-          test "$TESTING_SCHEMA_VERSION" = "0008"
+          [[ "$TESTING_SCHEMA_VERSION" = "0008" || "$TESTING_SCHEMA_VERSION" = "0009" ]]
           [[ "$TESTING_FIREBASE_PROJECT_ID" =~ ^vedzora-testing(-[a-z0-9]+)?$ ]]
           python3 - <<'PY'
           import os
@@ -401,6 +406,7 @@ jobs:
           s += '\n[observability]\nenabled = false\n'
           Path('wrangler.community.testing.toml').write_text(s)
           PY
+          python3 scripts/configure-site-owner.py wrangler.community.testing.toml testing "$TESTING_SITE_ADMIN_READY" "$TESTING_SCHEMA_VERSION"
       - name: Upload testing app secret bindings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.TESTING_CLOUDFLARE_API_TOKEN }}
