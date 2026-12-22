@@ -105,12 +105,22 @@ async function providerCall(env,action,fields,fetcher){
  const key=providerKey(env),route=providerRoutes[action];
  if(!firebaseProject(env)||!key||!route)issue(503,'Registration and sign-in are temporarily unavailable.');
  const dest=new URL(identityToolkit+'/'+route);dest.searchParams.set('key',key);
- const res=await fetcher(dest.href,{method:'POST',redirect:'error',
-  headers:{'Content-Type':'application/json','Accept':'application/json'},
-  body:JSON.stringify(fields)
- });
+ let res;
+ try{
+  res=await fetcher(dest.href,{method:'POST',redirect:'error',
+   headers:{'Content-Type':'application/json','Accept':'application/json'},
+   body:JSON.stringify(fields)
+  });
+ }catch(error){
+  if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.warn('blog-auth-provider',action,'transport_error',error?.name==='TypeError'?'TypeError':'Error');
+  throw error;
+ }
  let value=null;try{value=await res.json();}catch{}
  const code=firebaseCode(value);
+ // Staging-only operational diagnostics: never log provider payloads, URLs, emails, passwords or tokens.
+ if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.info('blog-auth-provider',action,'http',res.status,
+  /^[A-Z0-9_]{1,60}$/.test(code)?code:'other',value?'json':'no_json',
+  ['signup','login'].includes(action)?{idTokenPresent:typeof value?.idToken==='string',uidPresent:typeof value?.localId==='string',emailMatches:emailOf(value?.email)===fields.email}:{});
  if(res.status===429||['TOO_MANY_ATTEMPTS_TRY_LATER','QUOTA_EXCEEDED'].includes(code))issue(429,'Too many attempts. Try again later.');
  if(res.status>=500)issue(503,'Registration and sign-in are temporarily unavailable.');
  return {ok:res.ok,value,code};
