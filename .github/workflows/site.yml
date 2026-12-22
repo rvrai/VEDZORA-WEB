@@ -1,7 +1,7 @@
 name: Validate and deploy Vedzora
 on:
   push:
-    branches: [production, staging, testing]
+    branches: [production, staging, testing, vedzora-blog-section]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -83,8 +83,7 @@ jobs:
     if: >-
       github.repository == 'rvrai/VEDZORA-WEB' &&
       github.ref == 'refs/heads/vedzora-blog-section' &&
-      github.event_name == 'workflow_dispatch' &&
-      !inputs.publish
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && !inputs.publish))
     needs: check
     environment: community-staging
     runs-on: ubuntu-latest
