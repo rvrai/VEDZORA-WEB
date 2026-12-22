@@ -8,7 +8,9 @@ const form=document.querySelector('#project-form');
 if(form){
  const submit=form.querySelector('button');
  const feedback=document.querySelector('#contact-status');
- const emailFor=(service,outline)=>'mailto:rvr@vedzora.com?subject='+encodeURIComponent('Vedzora project enquiry: '+service)+'&body='+encodeURIComponent('Hi Vedzora,\n\nI’m interested in '+service+'.\n\n'+(outline||'')+'\n\nThanks,');
+ const suppliedEmail=document.body.dataset.contactEmail;
+ const contactEmail=/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(suppliedEmail??'')?suppliedEmail:'rvr@vedzora.com';
+ const emailFor=(service,outline)=>'mailto:'+contactEmail+'?subject='+encodeURIComponent('Vedzora project enquiry: '+service)+'&body='+encodeURIComponent('Hi Vedzora,\n\nI’m interested in '+service+'.\n\n'+(outline||'')+'\n\nThanks,');
  submit.disabled=false;
  form.addEventListener('submit',event=>{
   event.preventDefault();
