@@ -300,3 +300,17 @@ export function createEmailAuthVerifier(env){
   }
  };
 }
+
+// Owner console uses the same verified provider, with separate session storage/cookie.
+export async function verifyOwnerCredentials(req,env,{fetcher=(url,init)=>fetch(url,init)}={}){
+ if(!open(env)||!strictOrigin(req,env)||req.method!=='POST')issue(403,'Invalid origin.');
+ const data=await body(req),email=emailOf(data.email),password=data.password;
+ if(!email||typeof password!=='string'||password.length===0||password.includes('\u0000')||enc.encode(password).length>72)issue(400,'Enter valid credentials.');
+ await enforceLimits(req,env,email,'login');
+ // The effective allowlist is trusted worker configuration, never request data.
+ const owners=(env.BLOG_OWNER_EMAILS??'').split(',').map(emailOf).filter(Boolean);
+ if(owners.length!==1||email!==owners[0])issue(401,'Email or password could not be verified.');
+ const identity=await passwordUser(env,{email,password},fetcher);
+ if(!identity.email_verified)issue(403,'Verify your email before signing in.');
+ return {issuer:identity.issuer,subject:identity.subject,email:identity.email,email_verified:true};
+}
