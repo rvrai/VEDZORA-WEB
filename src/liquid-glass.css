@@ -377,7 +377,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,
 }
 .home .hero::after{mask-image:linear-gradient(to bottom,#000 0%,#000 48%,transparent 100%)}
 .chapter-transition,.chapter-transition.chapter-1,.chapter-transition.chapter-2{
- overflow:visible;background:transparent;border:0;
+ overflow:hidden;overflow:clip;background:transparent;border:0;
 }
 .chapter-transition::before,.chapter-transition.chapter-1::before,.chapter-transition.chapter-2::before{
  inset:0;transform:none;
