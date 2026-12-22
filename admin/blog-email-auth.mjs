@@ -81,9 +81,25 @@ async function enforceLimits(req,env,email,action){
  const keys=await Promise.all([digest('blog-auth:ip:'+ip),digest('blog-auth:email:'+email)]);
  const result=await Promise.all([
   ...keys.map(key=>env.BLOG_AUTH_LIMITER.limit({key})),
-  ...(action==='login'&&env.BLOG_LOGIN_LIMITER?.limit?keys.map(key=>env.BLOG_LOGIN_LIMITER.limit({key})):[])
+  ...((action==='login'||action==='resend')&&env.BLOG_LOGIN_LIMITER?.limit?keys.map(key=>env.BLOG_LOGIN_LIMITER.limit({key})):[])
  ]);
  if(result.some(x=>!x?.success))issue(429,'Too many attempts. Try again later.');
+ // Edge quotas are best-effort and per-location. Login and credential-gated
+ // resend additionally share a serialized D1 budget by IP and normalized email.
+ if(action==='login'||action==='resend'){
+  const now=nowSec(),until=now+60;
+  const sql=`INSERT INTO blog_login_budget(key_hash,attempts,expires_at) VALUES(?,1,?)
+    ON CONFLICT(key_hash) DO UPDATE SET
+    attempts=CASE WHEN blog_login_budget.expires_at<=? THEN 1 ELSE blog_login_budget.attempts+1 END,
+    expires_at=CASE WHEN blog_login_budget.expires_at<=? THEN excluded.expires_at ELSE blog_login_budget.expires_at END
+    WHERE blog_login_budget.expires_at<=? OR blog_login_budget.attempts<5 RETURNING attempts`;
+  const budget=await Promise.all(keys.map(key=>first(env,sql,key,until,now,now,now)));
+  // Delete only a bounded indexed batch of expired keys. No passwords, tokens,
+  // raw email or IP are persisted. Never accept a login if either budget failed.
+  await run(env,`DELETE FROM blog_login_budget WHERE key_hash IN
+    (SELECT key_hash FROM blog_login_budget WHERE expires_at<=? ORDER BY expires_at LIMIT 32)`,now);
+  if(budget.some(x=>!x))issue(429,'Too many attempts. Try again later.');
+ }
 }
 async function reserveEmail(env){
  // UTC-day budget is shared by signup and explicit resend, before any mail API call.

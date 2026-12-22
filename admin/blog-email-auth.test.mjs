@@ -13,6 +13,7 @@ const lookup={users:[{localId:uid,email,emailVerified:true}]};
 const rejection=(message)=>Response.json({error:{message}},{status:400});
 function mock(){
  const db=new DatabaseSync(':memory:');db.exec(schema);db.exec(readFileSync(new URL('./migrations/0006_blog_session_refresh.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('./migrations/0008_blog_login_budget.sql',import.meta.url),'utf8'));
  const env={BLOG_ENABLED:'on',BLOG_NATIVE_AUTH_ENABLED:'on',BLOG_PUBLIC_ORIGIN:site,BLOG_FIREBASE_PROJECT_ID:project,
   BLOG_FIREBASE_API_KEY:'AIza'+'a'.repeat(35),
   BLOG_AUTH_LIMITER:{async limit({key}){assert.match(key,/^[a-f0-9]{64}$/);return {success:true};}},
@@ -194,4 +195,20 @@ test('native in-process verifier authenticates only the opaque cookie via forwar
  assert.equal((await good.json()).email_verified,true);
  const forged=await local.verify(new Headers({Authorization:'Bearer somebody',Cookie:'__Host-vedzora-blog='+'0'.repeat(64)}));
  assert.equal(forged.status,401);
+});
+
+test('D1 rejects sixth parallel credential attempt across email or IP; expiry resets without raw identities',async()=>{
+ const h=mock();h.reply('signInWithPassword',()=>rejection('INVALID_LOGIN_CREDENTIALS'));
+ const results=await Promise.all(Array.from({length:6},()=>h.call('login',{email,password})));
+ assert.deepEqual(results.map(x=>x.status).sort(),[401,401,401,401,401,429]);
+ assert.equal(h.calls.length,5);
+ assert.equal((await h.call('resend',{email,password})).status,429);
+ assert.equal((await h.call('login',{email:'different@example.test',password})).status,429);
+ assert.equal((await h.call('login',{email,password},{ip:'203.0.113.9'})).status,429);
+ const rows=h.db.prepare('SELECT * FROM blog_login_budget').all();
+ assert.ok(rows.every(x=>/^[a-f0-9]{64}$/.test(x.key_hash)&&x.attempts<=5));
+ assert.ok(!JSON.stringify(rows).includes(email));
+ h.db.prepare('UPDATE blog_login_budget SET expires_at=?').run(Math.floor(Date.now()/1000)-1);
+ assert.equal((await h.call('login',{email,password})).status,401);
+ assert.equal(h.db.prepare('SELECT count(*) n FROM blog_login_budget').get().n,2);
 });
