@@ -1,6 +1,7 @@
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import os
 root=Path('dist')
 class Page(HTMLParser):
     def __init__(self): super().__init__(); self.ids=set(); self.refs=[]; self.h1=0; self.control_ids=set(); self.labels=set(); self.nav=None; self.navs={}; self.dock_current=0; self.menu_current=0
@@ -123,11 +124,22 @@ assert 'id="finder-clear-confirm"' in home and 'id="finder-clear-hold"' in home
 assert 'class="circuit-viewport"' in home and 'class="magnetic-mark" aria-hidden="true"' in home
 for page in pages:
     if page != root/'index.html': assert 'service-finder.mjs' not in page.read_text(), page
-assert 'data-reel-track id="home-references"' in home
 work=(root/'work/index.html').read_text()
-assert 'data-reel-track id="work-references"' in work
-assert 'data-reel-prev' in work and 'data-reel-next' in work and work.count('data-reel-page=')>=2
+if 'data-work-empty' in work:
+    for page in (home,work):
+        assert 'data-work-empty' in page and 'class="work-reel"' not in page and 'data-reel-prev' not in page
+else:
+    assert 'data-reel-track id="home-references"' in home and 'data-reel-track id="work-references"' in work
+    if work.count('class="proof"')>1:
+        assert 'data-reel-prev' in work and 'data-reel-next' in work and work.count('data-reel-page=')>=2
+if not os.environ.get('VEDZORA_CONTENT_FILE'):
+    for page in pages:
+        public=page.read_text()
+        assert 'Prior employer work at Rupyz' not in public and 'Prior TechAhead work on Kido Protect' not in public and 'Photo grids for print' not in public,page
+    assert 'data-work-empty' in home and 'data-work-empty' in work
 glass=(root/'liquid-glass.css').read_text()
 assert 'env(safe-area-inset-bottom,0px)' in glass and 'position:fixed' in glass
 assert ':root[data-theme=day]' in glass and 'prefers-reduced-motion:reduce' in glass
+assert 'mask-composite:intersect' in glass and 'overflow:visible;background:transparent;border:0' in glass
+assert 'transparent 52%,var(--bg) 100%' in glass and 'var(--bg) 0%,transparent 18%,transparent 82%,var(--bg) 100%' in glass
 print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')
