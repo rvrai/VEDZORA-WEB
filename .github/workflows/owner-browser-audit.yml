@@ -1,0 +1,50 @@
+name: Owner Studio isolated browser audit
+on:
+  pull_request:
+    branches: [testing]
+    paths: ['.github/workflows/owner-browser-audit.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/owner-studio-browser'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out exact audit head
+        env:
+          SOURCE_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          [[ "$SOURCE_SHA" =~ ^[0-9a-f]{64}$ ]]
+          git init --object-format=sha256
+          git fetch --no-tags --depth=2 "https://github.com/${GITHUB_REPOSITORY}.git" "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          test "$(git rev-parse HEAD^)" = "cd237656cc2f72e34d79d5b00d1d2639bb810fd59166258c266f960b650ec20a"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build exact owner feature and isolated test dependencies
+        run: |
+          VEDZORA_BLOG_COMMUNITY=1 node build.mjs
+          mkdir -p "$RUNNER_TEMP/owner-browser"
+          cd "$RUNNER_TEMP/owner-browser"
+          npm init -y
+          npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
+          test -x /usr/bin/google-chrome
+      - name: Actual desktop/mobile browser with in-memory synthetic owner fixture
+        run: |
+          node qa/owner-fixture.mjs > "$RUNNER_TEMP/owner-fixture.log" 2>&1 &
+          pid=$!
+          trap 'kill "$pid" || true; cat "$RUNNER_TEMP/owner-fixture.log"' EXIT
+          for i in {1..30}; do
+            if curl -sf http://localhost:8765/ >/dev/null; then break; fi
+            sleep 1
+          done
+          export PLAYWRIGHT_PATH="$RUNNER_TEMP/owner-browser/node_modules/playwright/index.mjs"
+          node qa/owner-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: owner-studio-browser-evidence
+          path: owner-qa-shots/
+          retention-days: 7
