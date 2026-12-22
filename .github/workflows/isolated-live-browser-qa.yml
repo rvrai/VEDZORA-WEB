@@ -86,7 +86,7 @@ jobs:
                 await secret.fill('NotARealCredential-123');
                 await form.locator('[data-password-toggle]').click();
                 assert.equal(await secret.getAttribute('type'),'text');
-                await form.locator('[data-blog-auth-mode=signup]').click();
+                await page.locator('[data-blog-auth-mode=signup]').click();
                 assert.equal(await form.getAttribute('data-blog-auth-form'),'signup');
                 assert.equal(await secret.getAttribute('type'),'password');
                 assert.equal(await secret.getAttribute('autocomplete'),'new-password');
@@ -97,7 +97,7 @@ jobs:
                 const card=await bounds(authBox);
                 assert(card.x>=-1&&card.x+card.width<=w+1,'signup card overflow');
                 await page.screenshot({path:'screenshots/'+w+'-signup.png',fullPage:true});
-                await form.locator('[data-blog-auth-mode=login]').click();
+                await page.locator('[data-blog-auth-mode=login]').click();
                 assert.equal(await secret.getAttribute('autocomplete'),'current-password');
                 assert.equal(await email.inputValue(),'qa-browser-probe@example.invalid');
                 assert.equal(await secret.inputValue(),'NotARealCredential-123');
