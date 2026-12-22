@@ -1,0 +1,118 @@
+name: Isolated live UI promotion smoke
+on:
+  pull_request:
+    branches: [testing]
+    paths: ['.github/workflows/isolated-live-browser-qa.yml']
+permissions:
+  contents: read
+jobs:
+  live-production-read-only:
+    if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - name: Install isolated test harness
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/vedzora-browser-qa"
+          cd "$RUNNER_TEMP/vedzora-browser-qa"
+          npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
+          google-chrome --version
+      - name: Read-only live browser checks on production
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/vedzora-browser-qa"
+          mkdir -p screenshots
+          cat > qa.cjs <<'EOF'
+          const assert=require('node:assert/strict');
+          const {chromium}=require('playwright');
+          const origin='https://vedzora.com';
+          const box=async el=>{let b=await el.boundingBox();assert(b);return b;};
+          (async()=>{
+            const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
+            try{
+              for(const [w,h] of [[390,844],[360,780],[768,1024],[1366,900]]){
+                const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500,serviceWorkers:'block'});
+                const page=await ctx.newPage();
+                await page.route('**/*',r=>r.request().url().startsWith(origin+'/')&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
+                const go=async path=>{let res=await page.goto(origin+path,{waitUntil:'domcontentloaded'});assert(res.ok() && page.url().startsWith(origin+'/'));};
+                const fit=async()=>{const q=await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));assert(q.sw<=q.w+1,'horizontal overflow '+JSON.stringify(q));};
+                await go('/');
+                await page.locator('#theme-switch').waitFor({state:'visible'});
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/');
+                await fit();
+                assert.equal(await page.locator('.header .search-jump').count(),0);
+                assert.equal(await page.locator('.header-tools > *').count(),2);
+                const theme=await box(page.locator('#theme-switch')),menu=await box(page.locator('.menu-drawer summary'));
+                assert(theme.width>=44&&theme.height>=44&&menu.width>=44&&menu.height>=44);
+                assert(menu.x>=theme.x+theme.width&&menu.x-(theme.x+theme.width)<=12,'header controls spacing');
+                const drawer=page.locator('.menu-drawer');
+                await drawer.locator('summary').click();
+                const hrefs=async q=>q.evaluateAll(es=>es.map(e=>e.getAttribute('href')));
+                assert.deepEqual(await hrefs(drawer.locator('a')),await hrefs(page.locator('.dock a')));
+                await page.keyboard.press('Escape');
+                await page.waitForFunction(()=>!document.querySelector('.menu-drawer').open);
+                assert.equal(await page.locator('#service-finder').count(),1,'homepage finder retained');
+                assert.equal(await page.locator('[data-work-empty]').count(),1);
+                assert.equal(await page.locator('[data-reel]').count(),0);
+                assert.equal(await page.locator('.chapter-transition').count(),4);
+                for(const el of await page.locator('.chapter-transition').all()){
+                  const cs=await el.evaluate(e=>{const c=getComputedStyle(e),p=getComputedStyle(e,'::before');return {background:c.backgroundImage,overflow:c.overflow,mask:p.maskImage,border:c.borderTopWidth,traces:e.querySelectorAll('.chapter-traces').length,nodes:e.querySelectorAll('circle').length};});
+                  assert.equal(cs.background,'none');
+                  assert(['clip','hidden'].includes(cs.overflow));
+                  assert.equal(cs.border,'0px');
+                  assert(cs.mask.includes('linear-gradient')&&cs.traces===1&&cs.nodes===3);
+                }
+                assert.equal(await page.locator('.hero').evaluate(e=>getComputedStyle(e).borderBottomWidth),'0px');
+                assert((await page.locator('.home-services').evaluate(e=>getComputedStyle(e,'::before').maskComposite)).split(',').every(x=>x.trim()==='intersect'));
+                assert.equal(await page.locator('.feature').evaluate(e=>getComputedStyle(e).borderTopWidth),'0px');
+                const screenshots=async mode=>{
+                  await page.evaluate(()=>window.scrollTo(0,0));
+                  await page.waitForFunction(()=>scrollY<2);
+                  await page.screenshot({path:'screenshots/'+w+'-'+mode+'-home.png',fullPage:true});
+                  for(const [i,e] of (await page.locator('.chapter-transition').all()).entries()){
+                    const pos=await e.evaluate(x=>x.getBoundingClientRect().top+scrollY);
+                    await page.evaluate(y=>window.scrollTo({top:Math.max(0,y-innerHeight*.42),behavior:'instant'}),pos);
+                    await page.screenshot({path:'screenshots/'+w+'-'+mode+'-bridge-'+i+'.png'});
+                  }
+                  await fit();
+                };
+                await screenshots('night');
+                await page.locator('#theme-switch').click();
+                await page.waitForFunction(()=>document.documentElement.dataset.theme==='day'&&!document.documentElement.hasAttribute('data-theme-wipe'));
+                await screenshots('day');
+                await go('/work/index.html');
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/work/');
+                assert.equal(await page.locator('html').getAttribute('data-theme'),'day');
+                assert.equal(await page.locator('[data-work-empty]').count(),1);
+                assert.equal(await page.locator('[data-reel]').count(),0);
+                assert.equal(await page.locator('.proof').count(),0);
+                assert(!((await page.locator('main').innerText()).includes('Rupyz')));
+                assert.equal(await page.locator('.header-tools > *').count(),2);
+                await fit();
+                await page.screenshot({path:'screenshots/'+w+'-work-empty.png',fullPage:true});
+                await go('/blog/');
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/blog/');
+                await go('/blog/author/');
+                await page.locator('[data-blog-auth-form]').waitFor({state:'visible'});
+                assert.equal(await page.locator('[data-blog-auth-form]').count(),1);
+                assert.equal(await page.locator('.header-tools > *').count(),2);
+                assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/i);
+                await page.screenshot({path:'screenshots/'+w+'-auth.png',fullPage:true});
+                console.log('PASS '+w+'x'+h+' — compact header + dock/menu, retained homepage finder, four soft SVG chapter bridges dark/day, no overflow, honest Work empty state/no carousel');
+                await ctx.close();
+              }
+            }finally{await browser.close()}
+          })().catch(e=>{console.error(e);process.exitCode=1});
+          EOF
+          node qa.cjs
+      - name: Preserve visual evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-compact-ui-live-screenshots
+          path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
+          if-no-files-found: warn
+          retention-days: 3
