@@ -112,7 +112,19 @@ async function providerCall(env,action,fields,fetcher){
    body:JSON.stringify(fields)
   });
  }catch(error){
-  if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.warn('blog-auth-provider',action,'transport_error',error?.name==='TypeError'?'TypeError':'Error');
+  if(env.BLOG_AUTH_DIAGNOSTICS==='on'){
+   const msg=String(error?.message??'').toLowerCase();
+   const category=/illegal invocation|incompatible receiver/.test(msg)?'invocation':
+    /redirect/.test(msg)?'redirect':
+    /dns|resolve|name resolution/.test(msg)?'dns':
+    /tls|certificate|ssl/.test(msg)?'tls':
+    /timeout|timed out/.test(msg)?'timeout':
+    /connection|network|fetch failed|socket|connect/.test(msg)?'network':
+    /subrequest|not allowed|blocked|denied|forbidden/.test(msg)?'policy':
+    /invalid url|url is not|unsupported protocol/.test(msg)?'url':
+    'other';
+   console.warn('blog-auth-provider',action,'transport_error',error?.name==='TypeError'?'TypeError':'Error',category);
+  }
   throw error;
  }
  let value=null;try{value=await res.json();}catch{}
@@ -203,7 +215,7 @@ async function revoke(req,env){
  await run(env,'DELETE FROM blog_email_sessions WHERE token_hash=? OR refresh_hash=? OR previous_refresh_hash=?',a,b,b);
 }
 export function isEmailBlogAuthPath(path){return path==='/blog/auth'||path.startsWith(routePrefix);}
-export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
+export async function serveEmailBlogAuth(req,env,{fetcher=(url,init)=>fetch(url,init)}={}){
  const path=new URL(req.url).pathname;
  const action=path.startsWith(routePrefix)?path.slice(routePrefix.length):'';
  try{
