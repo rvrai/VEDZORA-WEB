@@ -285,15 +285,29 @@ export async function serveEmailBlogAuth(req,env,{fetcher=(url,init)=>fetch(url,
  }
 }
 export function createEmailAuthVerifier(env){
- return {async fetch(req){
+ async function verify(headers){
+  let phase='configuration';
   try{
    if(!open(env)||!env.DB||!emailAuthIssuer(env))return response({error:'Unavailable.'},503);
-   if(req.method!=='GET'||req.url!=='https://blog-auth.internal/verify')return response({error:'Not found.'},404);
-   const token=cookie(req);if(!token)return response({error:'Sign in required.'},401);
+   phase='cookie';
+   const token=cookie({headers});if(!token)return response({error:'Sign in required.'},401);
+   phase='session_lookup';
    const user=await first(env,`SELECT issuer,subject,email FROM blog_email_sessions
     WHERE token_hash=? AND expires_at>? AND issuer=?`,await digest(token),Math.floor(Date.now()/1000),emailAuthIssuer(env));
    if(!user)return response({error:'Sign in required.'},401);
    return response({...user,email_verified:true});
-  }catch{return response({error:'Unavailable.'},503);}
- }};
+  }catch{
+   if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.warn('blog-api-step','native_verifier',phase);
+   return response({error:'Unavailable.'},503,env.BLOG_AUTH_DIAGNOSTICS==='on'?{'X-Internal-QA-Step':phase}:{});
+  }
+ }
+ return {
+  // In-process native verifier avoids constructing a synthetic service request URL.
+  // This method is never exposed as a public route, and only consumes the forwarded headers.
+  verify,
+  async fetch(req){
+   if(req.method!=='GET'||req.url!=='https://blog-auth.internal/verify')return response({error:'Not found.'},404);
+   return verify(req.headers);
+  }
+ };
 }

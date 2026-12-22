@@ -74,6 +74,8 @@ function roleFor(verifiedEmail,env){
  return allow.includes(verifiedEmail)?'admin':'member';
 }
 async function identity(req,env,{create=false,required=false,readRate=false}={}){
+ let phase='auth_ready';
+ try{
  if(!authReady(env)){
   if(required)bad(503,'Sign-in is not configured.');
   return null;
@@ -84,17 +86,27 @@ async function identity(req,env,{create=false,required=false,readRate=false}={})
  }
  if(![...forwarded.keys()].length){if(required)bad(401,'Sign in first.');return null;}
  // Service binding only; no network destination or signer is taken from user input.
- const auth=await env.BLOG_AUTH.fetch(new Request('https://blog-auth.internal/verify',{method:'GET',headers:forwarded,redirect:'error'}));
+ phase='identity_verify';
+ const auth=typeof env.BLOG_AUTH.verify==='function'?await env.BLOG_AUTH.verify(forwarded):
+  await env.BLOG_AUTH.fetch(new Request('https://blog-auth.internal/verify',{method:'GET',headers:forwarded,redirect:'error'}));
+ if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.info('blog-api-step',phase,auth.status);
  if(auth.status===401||auth.status===403){if(required)bad(401,'Sign in first.');return null;}
- if(!auth.ok)bad(503,'Sign-in is temporarily unavailable.');
+ if(!auth.ok){
+  const step=auth.headers.get('X-Internal-QA-Step');
+  if(env.BLOG_AUTH_DIAGNOSTICS==='on'&&['configuration','cookie','session_lookup'].includes(step))phase='native_'+step;
+  bad(503,'Sign-in is temporarily unavailable.');
+ }
  let session;try{session=await auth.json();}catch{bad(503,'Sign-in is temporarily unavailable.');}
  const email=typeof session?.email==='string'?session.email.trim().toLowerCase():'';
  if(session?.issuer!==env.BLOG_AUTH_ISSUER||session.email_verified!==true||!emailPattern.test(email)||email.length>254||typeof session.subject!=='string'||!session.subject.trim()||session.subject.length>255||/[\u0000-\u001f\u007f]/u.test(session.subject)){
   if(required)bad(401,'A verified account is required.');return null;
  }
+ phase='identity_read_limit';
  if(readRate)await throttle(env.BLOG_READ_LIMITER,'blog-api:reader:'+session.issuer+':'+session.subject);
+ phase='identity_lookup';
  let row=await get(env,'SELECT id,display_name,state FROM blog_accounts WHERE issuer=? AND subject=?',session.issuer,session.subject);
  if(!row&&create){
+  phase='identity_create';
   const supplied=typeof session.display_name==='string'?session.display_name.replace(/[\u0000-\u001f\u007f]/gu,' ').trim().slice(0,80):'';
   // A mailbox is private. Never fall back to its address as a public author name.
   const name=supplied&&!supplied.includes('@')?supplied:'Vedzora member';
@@ -103,6 +115,13 @@ async function identity(req,env,{create=false,required=false,readRate=false}={})
  }
  if(!row||row.state!=='active'){if(required)bad(403,'Account unavailable.');return null;}
  return {id:row.id,display_name:row.display_name,role:roleFor(email,env)};
+ }catch(error){
+  if(env.BLOG_AUTH_DIAGNOSTICS==='on'&&(!error?.status||error.status===503)){
+   console.warn('blog-api-step',phase,'unavailable');
+   if(error&&typeof error==='object')error.qaPhase=phase;
+  }
+  throw error;
+ }
 }
 async function requestActor(req,env,useUploadLimit){
  if(!trustedOrigin(req,env))bad(403,'Invalid origin.');
@@ -373,6 +392,11 @@ export async function serveBlog(req,env,ctx,{attachments}={}){
   return finish(req,env,result);
  }catch(error){
   const status=Number.isInteger(error?.status)&&error.status>=400&&error.status<600?error.status:503;
-  return finish(req,env,json({error:status===503?'Blog is temporarily unavailable.':error.message},status));
+  const result=json({error:status===503?'Blog is temporarily unavailable.':error.message},status);
+  if(status===503&&env.BLOG_AUTH_DIAGNOSTICS==='on'&&new URL(req.url).hostname==='vedzora-community-staging.rvrai1998.workers.dev'){
+   const phase=['auth_ready','identity_verify','identity_read_limit','identity_lookup','identity_create','native_configuration','native_cookie','native_session_lookup'].includes(error?.qaPhase)?error.qaPhase:'other';
+   result.headers.set('X-Vedzora-Staging-QA',phase);
+  }
+  return finish(req,env,result);
  }
 }

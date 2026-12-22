@@ -183,3 +183,15 @@ test('provider redirects fail closed except a single equivalent HTTPS method-pre
  assert.equal((await loop.call('login',{email,password})).status,503);
  assert.equal(loop.calls.length,2,'redirect cap prevents further forwarding');
 });
+
+test('native in-process verifier authenticates only the opaque cookie via forwarded headers',async()=>{
+ const h=mock();
+ const signed=await h.call('login',{email,password});
+ assert.equal(signed.status,200);
+ const local=createEmailAuthVerifier(h.env);
+ const good=await local.verify(new Headers({Cookie:cookie(signed.set)}));
+ assert.equal(good.status,200);
+ assert.equal((await good.json()).email_verified,true);
+ const forged=await local.verify(new Headers({Authorization:'Bearer somebody',Cookie:'__Host-vedzora-blog='+'0'.repeat(64)}));
+ assert.equal(forged.status,401);
+});
