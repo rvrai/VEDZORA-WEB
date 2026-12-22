@@ -8,9 +8,13 @@ preview_urls = false
 [assets]
 directory = "./dist"
 binding = "ASSETS"
-run_worker_first = ["/blog/api/*", "/blog/auth/*"]
+run_worker_first = ["/blog/api/*", "/blog/auth/*", "/owner", "/owner/*", "/owner-assets/*"]
 
 [vars]
+SITE_ADMIN_ENABLED = "off"
+SITE_CONTENT_ENABLED = "off"
+SITE_ADMIN_ORIGIN = ""
+SITE_PUBLIC_SUBMISSIONS = "off"
 BLOG_ENABLED = "off"
 BLOG_NATIVE_AUTH_ENABLED = "off"
 BLOG_MEDIA_ENABLED = "false"
