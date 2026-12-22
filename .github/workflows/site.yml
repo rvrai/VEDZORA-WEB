@@ -166,9 +166,21 @@ jobs:
           command: deploy --config wrangler.community.staging.toml
       - name: Verify staging homepage and unauthenticated gate
         run: |
-          page="$(curl --fail --silent --show-error --max-time 30 https://staging.vedzora.com/blog/)"
-          grep -qi 'blog' <<< "$page"
-          grep -qi 'noindex' <<< "$page"
+          page_file="$(mktemp)"
+          trap 'rm -f "$page_file"' EXIT
+          status=000
+          for attempt in 1 2 3 4 5 6 7 8; do
+            status="$(curl --silent --show-error --max-time 10 -o "$page_file" -w '%{http_code}' https://staging.vedzora.com/blog/)" || status=000
+            case "$status" in
+              200) break ;;
+              000|404|503) echo "QA hostname still starting: HTTP $status (attempt $attempt)" ;;
+              *) echo "Unexpected QA hostname response: HTTP $status"; exit 1 ;;
+            esac
+            test "$attempt" = 8 || sleep 5
+          done
+          test "$status" = 200
+          grep -q 'data-community="public"' "$page_file"
+          grep -qi 'noindex' "$page_file"
           status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://staging.vedzora.com' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://staging.vedzora.com/blog/api/drafts)"
           test "$status" = 401
 
@@ -261,9 +273,21 @@ jobs:
           command: deploy --config wrangler.community.testing.toml
       - name: Verify testing homepage and unauthenticated gate
         run: |
-          page="$(curl --fail --silent --show-error --max-time 30 https://testing.vedzora.com/blog/)"
-          grep -qi 'blog' <<< "$page"
-          grep -qi 'noindex' <<< "$page"
+          page_file="$(mktemp)"
+          trap 'rm -f "$page_file"' EXIT
+          status=000
+          for attempt in 1 2 3 4 5 6 7 8; do
+            status="$(curl --silent --show-error --max-time 10 -o "$page_file" -w '%{http_code}' https://testing.vedzora.com/blog/)" || status=000
+            case "$status" in
+              200) break ;;
+              000|404|503) echo "QA hostname still starting: HTTP $status (attempt $attempt)" ;;
+              *) echo "Unexpected QA hostname response: HTTP $status"; exit 1 ;;
+            esac
+            test "$attempt" = 8 || sleep 5
+          done
+          test "$status" = 200
+          grep -q 'data-community="public"' "$page_file"
+          grep -qi 'noindex' "$page_file"
           status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://testing.vedzora.com' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://testing.vedzora.com/blog/api/drafts)"
           test "$status" = 401
 
