@@ -105,27 +105,54 @@ async function providerCall(env,action,fields,fetcher){
  const key=providerKey(env),route=providerRoutes[action];
  if(!firebaseProject(env)||!key||!route)issue(503,'Registration and sign-in are temporarily unavailable.');
  const dest=new URL(identityToolkit+'/'+route);dest.searchParams.set('key',key);
- let res;
- try{
-  res=await fetcher(dest.href,{method:'POST',redirect:'error',
-   headers:{'Content-Type':'application/json','Accept':'application/json'},
-   body:JSON.stringify(fields)
-  });
- }catch(error){
-  if(env.BLOG_AUTH_DIAGNOSTICS==='on'){
-   const msg=String(error?.message??'').toLowerCase();
-   const category=/illegal invocation|incompatible receiver/.test(msg)?'invocation':
-    /redirect/.test(msg)?'redirect':
-    /dns|resolve|name resolution/.test(msg)?'dns':
-    /tls|certificate|ssl/.test(msg)?'tls':
-    /timeout|timed out/.test(msg)?'timeout':
-    /connection|network|fetch failed|socket|connect/.test(msg)?'network':
-    /subrequest|not allowed|blocked|denied|forbidden/.test(msg)?'policy':
-    /invalid url|url is not|unsupported protocol/.test(msg)?'url':
-    'other';
-   console.warn('blog-auth-provider',action,'transport_error',error?.name==='TypeError'?'TypeError':'Error',category);
+ const init={method:'POST',redirect:'manual',
+  headers:{'Content-Type':'application/json','Accept':'application/json'},
+  body:JSON.stringify(fields)
+ };
+ async function request(target){
+  try{return await fetcher(target.href,init);}
+  catch(error){
+   if(env.BLOG_AUTH_DIAGNOSTICS==='on'){
+    const msg=String(error?.message??'').toLowerCase();
+    const category=/illegal invocation|incompatible receiver/.test(msg)?'invocation':
+     /redirect/.test(msg)?'redirect':
+     /dns|resolve|name resolution/.test(msg)?'dns':
+     /tls|certificate|ssl/.test(msg)?'tls':
+     /timeout|timed out/.test(msg)?'timeout':
+     /connection|network|fetch failed|socket|connect/.test(msg)?'network':
+     /subrequest|not allowed|blocked|denied|forbidden/.test(msg)?'policy':
+     /invalid url|url is not|unsupported protocol/.test(msg)?'url':'other';
+    console.warn('blog-auth-provider',action,'transport_error',error?.name==='TypeError'?'TypeError':'Error',category);
+   }
+   throw error;
   }
-  throw error;
+ }
+ let res=await request(dest);
+ if(res.status>=300&&res.status<400){
+  let next=null,category='missing_location';
+  try{
+   const location=res.headers.get('Location');
+   if(location){
+    next=new URL(location,dest);
+    if(next.origin!==dest.origin||next.protocol!=='https:'||next.username||next.password||next.hash)category='other_origin';
+    else if(decodeURIComponent(next.pathname)!==decodeURIComponent(dest.pathname))category='other_path';
+    else if([...next.searchParams.keys()].some(k=>k!=='key')||next.searchParams.getAll('key').length>1||
+     (next.searchParams.has('key')&&next.searchParams.get('key')!==key))category='unexpected_query';
+    else if(![307,308].includes(res.status))category='unsafe_redirect_status';
+    else{
+     next.searchParams.set('key',key);
+     category=next.href===dest.href?'loop':'same_endpoint';
+    }
+   }
+  }catch{category='invalid_location';}
+  if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.info('blog-auth-provider',action,'redirect',res.status,category);
+  if(category!=='same_endpoint'||!next)issue(503,'Registration and sign-in are temporarily unavailable.');
+  // A single validated equivalent Firebase HTTPS endpoint redirect may preserve POST; never forward credentials elsewhere.
+  res=await request(next);
+  if(res.status>=300&&res.status<400){
+   if(env.BLOG_AUTH_DIAGNOSTICS==='on')console.warn('blog-auth-provider',action,'redirect_limit',res.status);
+   issue(503,'Registration and sign-in are temporarily unavailable.');
+  }
  }
  let value=null;try{value=await res.json();}catch{}
  const code=firebaseCode(value);

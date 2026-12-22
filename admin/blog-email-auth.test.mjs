@@ -23,9 +23,9 @@ function mock(){
  const calls=[], replies=new Map();
  const fallbacks={'accounts:signUp':token,'accounts:signInWithPassword':token,'accounts:lookup':lookup,'accounts:sendOobCode':{email}};
  const fetcher=async(raw,init)=>{
-  const url=new URL(raw),route=url.pathname.slice('/v1/'.length);
+  const url=new URL(raw),route=decodeURIComponent(url.pathname.slice('/v1/'.length));
   assert.equal(url.origin,'https://identitytoolkit.googleapis.com');assert.equal(url.searchParams.get('key'),env.BLOG_FIREBASE_API_KEY);
-  assert.equal(init.redirect,'error');assert.equal(init.method,'POST');
+  assert.equal(init.redirect,'manual');assert.equal(init.method,'POST');
   assert.equal(Object.keys(init.headers).length,2);
   const obj=JSON.parse(init.body);calls.push([route,obj]);const fn=replies.get(route);
   return fn?fn(obj):Response.json(fallbacks[route]);
@@ -153,4 +153,33 @@ test('strict login limiter blocks before Firebase credentials are submitted',asy
  const h=mock();
  const limited=await h.call('login',{email,password},{overrides:{BLOG_LOGIN_LIMITER:{limit:async()=>({success:false})}}});
  assert.equal(limited.status,429);assert.equal(h.calls.length,0);
+});
+
+test('provider redirects fail closed except a single equivalent HTTPS method-preserving endpoint',async()=>{
+ const cases=[
+  ['https://attacker.example/v1/accounts:signInWithPassword',307],
+  ['http://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',307],
+  ['https://u:p@identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',307],
+  ['/v1/accounts:signUp',307],
+  ['/v1/accounts%3AsignInWithPassword?other=1',307],
+  ['/v1/accounts%3AsignInWithPassword?key=wrong',307],
+  ['/v1/accounts%3AsignInWithPassword#fragment',307],
+  ['/v1/accounts%3AsignInWithPassword',302]
+ ];
+ for(const [location,status] of cases){
+  const h=mock();
+  h.reply('signInWithPassword',()=>new Response(null,{status,headers:{Location:location}}));
+  assert.equal((await h.call('login',{email,password})).status,503);
+  assert.equal(h.calls.length,1,'no redirected credential request');
+ }
+ const good=mock();let attempts=0;
+ good.reply('signInWithPassword',()=>++attempts===1?
+  new Response(null,{status:307,headers:{Location:'/v1/accounts%3AsignInWithPassword'}}):
+  Response.json(token));
+ assert.equal((await good.call('login',{email,password})).status,200);
+ assert.equal(attempts,2);
+ const loop=mock();
+ loop.reply('signInWithPassword',()=>new Response(null,{status:307,headers:{Location:'/v1/accounts%3AsignInWithPassword'}}));
+ assert.equal((await loop.call('login',{email,password})).status,503);
+ assert.equal(loop.calls.length,2,'redirect cap prevents further forwarding');
 });
