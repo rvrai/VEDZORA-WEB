@@ -41,6 +41,21 @@ jobs:
       - run: node build.mjs && python3 check.py
       - name: Verify opt-in community site without enabling production
         run: VEDZORA_BLOG_COMMUNITY=1 node build.mjs && python3 check.py
+      - name: Verify opt-in production community bundle with marketing SEO
+        run: |
+          rm -rf dist
+          VEDZORA_BLOG_COMMUNITY=1 node build.mjs --production
+          python3 check.py
+          grep -q '<link rel="canonical" href="https://vedzora.com/"' dist/index.html
+          if grep -qi 'name="robots" content="noindex' dist/index.html; then echo "Production marketing page unexpectedly noindex"; exit 1; fi
+          grep -q 'Sitemap: https://vedzora.com/sitemap.xml' dist/robots.txt
+          grep -q 'data-community="public"' dist/blog/index.html
+          grep -q 'data-community="author"' dist/blog/author/index.html
+          grep -qi 'name="robots" content="noindex' dist/blog/author/index.html
+          test -s dist/_headers
+          test -s dist/sitemap.xml
+          test ! -e dist/admin
+          test ! -e dist/api
       - name: Build production bundle
         run: |
           rm -rf dist # isolate the static production bundle from the opt-in test build
@@ -59,8 +74,10 @@ jobs:
           if-no-files-found: error
   deploy:
     if: >-
+      github.repository == 'rvrai/VEDZORA-WEB' &&
       github.ref == 'refs/heads/production' &&
       vars.VEDZORA_AUTO_DEPLOY == 'true' &&
+      vars.VEDZORA_PRODUCTION_BLOG != 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: check
     environment: production
@@ -79,6 +96,135 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: deploy --config wrangler.toml
 
+  deploy-community-production:
+    if: >-
+      github.repository == 'rvrai/VEDZORA-WEB' &&
+      github.ref == 'refs/heads/production' &&
+      vars.VEDZORA_AUTO_DEPLOY == 'true' &&
+      vars.VEDZORA_PRODUCTION_BLOG == 'true' &&
+      (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
+    needs: check
+    environment: production
+    runs-on: ubuntu-latest
+    concurrency:
+      group: vedzora-production
+      cancel-in-progress: false
+    steps:
+      - name: Check out exact production commit
+        env:
+          SOURCE_SHA: ${{ github.sha }}
+        run: |
+          case "$SOURCE_SHA" in
+            (*[!0-9a-f]*) exit 1 ;;
+          esac
+          case "${#SOURCE_SHA}" in
+            (40) format=sha1 ;;
+            (64) format=sha256 ;;
+            (*) exit 1 ;;
+          esac
+          git init --object-format="$format"
+          git fetch --no-tags --depth=1 https://github.com/rvrai/VEDZORA-WEB.git "$SOURCE_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Build and verify canonical production community site
+        run: |
+          VEDZORA_BLOG_COMMUNITY=1 node build.mjs --production
+          python3 check.py
+          grep -q '<link rel="canonical" href="https://vedzora.com/"' dist/index.html
+          if grep -qi 'name="robots" content="noindex' dist/index.html; then echo "Production marketing page unexpectedly noindex"; exit 1; fi
+          grep -q 'Sitemap: https://vedzora.com/sitemap.xml' dist/robots.txt
+          grep -q 'data-community="public"' dist/blog/index.html
+          grep -q 'data-community="author"' dist/blog/author/index.html
+          grep -qi 'name="robots" content="noindex' dist/blog/author/index.html
+          test ! -e dist/admin
+          test ! -e dist/api
+      - name: Render exact isolated production configuration
+        env:
+          PRODUCTION_D1_DATABASE_ID: ${{ vars.PRODUCTION_D1_DATABASE_ID }}
+          PRODUCTION_KV_NAMESPACE_ID: ${{ vars.PRODUCTION_KV_NAMESPACE_ID }}
+          PRODUCTION_FIREBASE_PROJECT_ID: ${{ vars.PRODUCTION_FIREBASE_PROJECT_ID }}
+          PRODUCTION_SCHEMA_VERSION: ${{ vars.PRODUCTION_SCHEMA_VERSION }}
+        run: |
+          test "$PRODUCTION_D1_DATABASE_ID" = "55805366-08b0-4f83-a5d3-97f4b7a00a41"
+          test "$PRODUCTION_KV_NAMESPACE_ID" = "a8eb7d3faee34e74a8f8b27af4f69c74"
+          test "$PRODUCTION_FIREBASE_PROJECT_ID" = "vedzora"
+          test "$PRODUCTION_SCHEMA_VERSION" = "0008"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          s = Path('wrangler.community.example.toml').read_text()
+          replacements = {
+              'name = "vedzora-community-staging"': 'name = "vedzora-web"',
+              'database_name = "vedzora-community-staging"': 'database_name = "vedzora-community-production"',
+              'workers_dev = false': 'workers_dev = true',
+              'BLOG_ENABLED = "off"': 'BLOG_ENABLED = "on"',
+              'BLOG_NATIVE_AUTH_ENABLED = "off"': 'BLOG_NATIVE_AUTH_ENABLED = "on"',
+              'BLOG_MEDIA_ENABLED = "false"': 'BLOG_MEDIA_ENABLED = "true"',
+              'APPROVED_STAGING_DOMAIN': 'vedzora.com',
+              'APPROVED_FIREBASE_PROJECT_ID': os.environ['PRODUCTION_FIREBASE_PROJECT_ID'],
+              'APPROVED_ISOLATED_D1_ID': os.environ['PRODUCTION_D1_DATABASE_ID'],
+              'APPROVED_FREE_KV_NAMESPACE_ID': os.environ['PRODUCTION_KV_NAMESPACE_ID'],
+          }
+          # Match complete lines for name so database_name is never confused with it.
+          for before, after in replacements.items():
+              if before.startswith('name ='):
+                  before, after = '\n'+before+'\n', '\n'+after+'\n'
+              assert s.count(before) == 1, before
+              s = s.replace(before, after)
+          for n in range(1002,1008):
+              before = f'namespace_id = "{n}"'
+              assert s.count(before) == 1
+              s = s.replace(before, f'namespace_id = "{n+200}"')
+          assert 'name = "vedzora-web"' in s and 'database_name = "vedzora-community-production"' in s
+          assert 'routes =' not in s and 'APPROVED_' not in s
+          s += '\n[observability]\nenabled = false\n'
+          Path('wrangler.community.production.toml').write_text(s)
+          PY
+      - name: Deploy production Worker with required secrets atomically
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BLOG_FIREBASE_API_KEY: ${{ secrets.PRODUCTION_FIREBASE_API_KEY }}
+          BLOG_OWNER_EMAILS: ${{ secrets.PRODUCTION_BLOG_OWNER_EMAILS }}
+        run: |
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test "$CLOUDFLARE_ACCOUNT_ID" = "0681a6f649e15de986560c1c1ad75df2"
+          [[ "$BLOG_FIREBASE_API_KEY" =~ ^AIza[A-Za-z0-9_-]{32,50}$ ]]
+          owner_hash="$(printf '%s' "$BLOG_OWNER_EMAILS" | sha256sum | cut -d' ' -f1)"
+          test "$owner_hash" = "4fa2154f87edb4c1137f289fdec77df5c3c9d4b87f07fea54b77ff4792593051"
+          umask 077
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          export PRODUCTION_SECRET_FILE="$secret_file"
+          node -e 'require("node:fs").writeFileSync(process.env.PRODUCTION_SECRET_FILE, JSON.stringify({BLOG_FIREBASE_API_KEY:process.env.BLOG_FIREBASE_API_KEY,BLOG_OWNER_EMAILS:process.env.BLOG_OWNER_EMAILS}),{mode:0o600})'
+          npx --yes wrangler@4.176.2 deploy --config wrangler.community.production.toml --secrets-file "$secret_file"
+      - name: Verify production HTTPS canonical site and safe auth gate
+        run: |
+          page_file="$(mktemp)"
+          trap 'rm -f "$page_file"' EXIT
+          status=000
+          for attempt in 1 2 3 4 5 6 7 8; do
+            status="$(curl --silent --show-error --max-time 10 -o "$page_file" -w '%{http_code}' https://vedzora.com/blog/)" || status=000
+            case "$status" in
+              200)
+                if grep -q 'data-community="public"' "$page_file"; then break; fi
+                grep -q 'No articles published yet' "$page_file" || exit 1
+                ;;
+              000|404|503) : ;;
+              *) echo "Unexpected production response: HTTP $status"; exit 1 ;;
+            esac
+            test "$attempt" = 8 || sleep 5
+          done
+          test "$status" = 200
+          grep -q 'data-community="public"' "$page_file"
+          home="$(curl --fail --silent --show-error --max-time 30 https://vedzora.com/)"
+          grep -q '<link rel="canonical" href="https://vedzora.com/"' <<< "$home"
+          if grep -qi 'name="robots" content="noindex' <<< "$home"; then echo "Production homepage unexpectedly noindex"; exit 1; fi
+          status="$(curl --silent --show-error --max-time 30 -X POST -H 'Origin: https://vedzora.com' -H 'Content-Type: application/json' -d '{}' -o /dev/null -w '%{http_code}' https://vedzora.com/blog/api/drafts)"
+          test "$status" = 401
   deploy-community-staging:
     if: >-
       github.repository == 'rvrai/VEDZORA-WEB' &&
