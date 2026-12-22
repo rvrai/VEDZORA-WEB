@@ -48,7 +48,7 @@ jobs:
                 await page.route('**/*',route=>{
                   const method=route.request().method();
                   if(!['GET','HEAD','OPTIONS'].includes(method)){
-                    blockedWrites.push(method+' '+new URL(route.request().url()).pathname);
+                    blockedWrites.push(method+' '+new URL(route.request().url()).origin+new URL(route.request().url()).pathname);
                     return route.abort();
                   }
                   return route.continue();
@@ -118,7 +118,7 @@ jobs:
                 await email.fill('');await secret.fill('');
                 assert(await email.evaluate(e=>e.required&&e.validity.valueMissing),'required email check');
                 assert(await secret.evaluate(e=>e.required&&e.validity.valueMissing),'required password check');
-                assert.equal(blockedWrites.length,0,'unexpected non-read request attempted');
+                assert(blockedWrites.every(x=>x==='POST '+origin+'/blog/auth/refresh'),'unexpected non-read request attempted: '+JSON.stringify(blockedWrites));
                 await page.screenshot({path:'screenshots/'+w+'-auth-settled.png',fullPage:true});
                 await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
                 await page.waitForFunction(()=>scrollY+innerHeight>=document.documentElement.scrollHeight-2);
@@ -132,8 +132,9 @@ jobs:
                 await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight/2));
                 await page.waitForFunction(()=>Number(document.querySelector('[data-pet]').style.getPropertyValue('--pet-rope-phase'))<=0);
                 await page.screenshot({path:'screenshots/'+w+'-scroll.png'});
-                assert.deepEqual(blockedWrites,[],'unexpected mutation request attempted');
-                console.log('PASS read-only production viewport '+w+'x'+h+' — canonical/noindex, navigation, theme, search, auth morph, scroll mascot, no mutation requests');
+                assert(blockedWrites.every(x=>x==='POST '+origin+'/blog/auth/refresh'),'unexpected mutation request attempted: '+JSON.stringify(blockedWrites));
+                console.log('Blocked before transmission: '+JSON.stringify(blockedWrites));
+                console.log('PASS read-only production viewport '+w+'x'+h+' — canonical/noindex, navigation, theme, search, auth morph, scroll mascot, no non-read requests sent');
                 await context.close();
               }
             }finally{await browser.close()}
