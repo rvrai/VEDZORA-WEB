@@ -38,7 +38,9 @@ export function writeShortlist(storage, ids) {
 }
 export async function loadServiceIndex(fetcher, signal) {
   const response = await fetcher('/service-index.json', {headers:{Accept:'application/json'}, signal});
-  if (!response.ok) throw new Error('Service index unavailable');
+  if (!response.ok) {
+    const error = new Error('Service index unavailable'); error.status = response.status; throw error;
+  }
   return validateIndex(await response.json());
 }
 function heartIcon(document) {
@@ -117,6 +119,7 @@ export function initFinder(document, browser) {
   const saved = readShortlist(storage);
   let index, pending = false, savedMode = false;
   let refreshClear = () => {};
+  const setFeedback = (message,state='neutral') => { feedback.setAttribute('data-feedback',state); feedback.textContent = message; };
   const updateCount = () => { shortlist.textContent = 'Saved services (' + saved.size + ')'; refreshClear(); };
   const markSaved = (button, label, id) => {
     const selected = saved.has(id);
@@ -148,8 +151,8 @@ export function initFinder(document, browser) {
         const persisted = writeShortlist(storage,saved);
         updateCount();
         if (savedMode && !selected) { renderList(index.filter(item => saved.has(item.id))); shortlist.focus(); }
-        feedback.textContent = (selected ? entry.title + ' saved to your shortlist.' : entry.title + ' removed from your shortlist.') +
-          (persisted ? '' : ' This change is only kept on this page.');
+        setFeedback((selected ? entry.title + ' saved to your shortlist.' : entry.title + ' removed from your shortlist.') +
+          (persisted ? '' : ' This change is only kept on this page.'),persisted?'success':'caution');
       });
       row.append(details,save);
       return row;
@@ -164,21 +167,23 @@ export function initFinder(document, browser) {
       const controller = new browser.AbortController();
       const timeout = browser.setTimeout(() => controller.abort(), 8000);
       action.textContent = 'Loading…';
-      button.setAttribute('aria-disabled','true');
-      shortlist.setAttribute('aria-disabled','true');
+      const shouldRestore = document.activeElement === action;
+      button.disabled = true;
+      shortlist.disabled = true;
       results.setAttribute('aria-busy','true');
       skeleton.hidden = false;
-      feedback.textContent = 'Loading service search.';
+      setFeedback('Loading service search.','busy');
       try { index = await loadServiceIndex(browser.fetch.bind(browser),controller.signal); }
-      catch {
-        feedback.textContent = 'Search is unavailable. Use Browse all services below, or try again.';
+      catch (error) {
+        setFeedback(error.status === 429 ? 'Search is temporarily rate limited. Please try later or use Browse all services below.' : 'Search is unavailable. Use Browse all services below, or try again.','caution');
         return;
       } finally {
         browser.clearTimeout(timeout);
         pending = false;
         button.textContent = 'Find services';
-        button.removeAttribute('aria-disabled');
-        shortlist.removeAttribute('aria-disabled');
+        button.disabled = false;
+        shortlist.disabled = false;
+        if (shouldRestore && document.activeElement === document.body) action.focus();
         updateCount();
         results.removeAttribute('aria-busy');
         skeleton.hidden = true;
@@ -186,9 +191,9 @@ export function initFinder(document, browser) {
     }
     const found = onlySaved ? index.filter(item => saved.has(item.id)) : searchServices(index,input.value);
     renderList(found);
-    if (onlySaved) feedback.textContent = found.length ? `${found.length} saved ${found.length === 1 ? 'service' : 'services'}.` : 'No services saved yet. Find a service to start your shortlist.';
-    else if (found.length) feedback.textContent = found.length + (found.length===1 ? ' service found.' : ' services found.');
-    else feedback.textContent = 'No services found. Try a shorter term or browse all services.';
+    if (onlySaved) setFeedback(found.length ? `${found.length} saved ${found.length === 1 ? 'service' : 'services'}.` : 'No services saved yet. Find a service to start your shortlist.',found.length?'success':'neutral');
+    else if (found.length) setFeedback(found.length + (found.length===1 ? ' service found.' : ' services found.'),'success');
+    else setFeedback('No services found. Try a shorter term or browse all services.','caution');
   };
   form.addEventListener('submit', event => {
     event.preventDefault();
@@ -199,7 +204,7 @@ export function initFinder(document, browser) {
     const persisted = writeShortlist(storage,saved);
     updateCount();
     if (index) renderList(savedMode ? [] : searchServices(index,input.value));
-    feedback.textContent = 'Saved services cleared.' + (persisted ? '' : ' This change is only kept on this page.');
+    setFeedback('Saved services cleared.' + (persisted ? '' : ' This change is only kept on this page.'),persisted?'success':'caution');
   },shortlist);
   shortlist.addEventListener('click', () => void runSearch(true));
   updateCount();
