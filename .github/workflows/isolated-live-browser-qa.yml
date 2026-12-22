@@ -45,7 +45,7 @@ jobs:
                 const context=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500});
                 const page=await context.newPage();
                 async function go(path){
-                  const r=await page.goto(origin+path,{waitUntil:'networkidle'});
+                  const r=await page.goto(origin+path,{waitUntil:'domcontentloaded'});
                   assert(r && r.ok() && page.url().startsWith(origin+'/'),'unexpected page');
                 }
                 await go('/');
@@ -104,14 +104,16 @@ jobs:
                 if(w===390){
                   let release;
                   const gate=new Promise(resolve=>release=resolve);
-                  let request;
-                  await page.route(origin+'/blog/auth/login',async route=>{request=route.request();await gate;await route.continue()});
+                  let request,signalRequest;
+                  const initiated=new Promise(resolve=>signalRequest=resolve);
+                  await page.route(origin+'/blog/auth/login',async route=>{request=route.request();signalRequest();await gate;await route.continue()});
                   const result=page.waitForResponse(r=>r.url()===origin+'/blog/auth/login'&&r.request().method()==='POST');
                   try{
                     await form.locator('[type=submit]').click();
                     await page.waitForFunction(()=>document.querySelector('[data-pet-target] [data-pet]')?.dataset.petPhase==='busy');
                     assert.equal(await form.getAttribute('aria-busy'),'true');
                     assert.equal(await form.locator('[type=submit]').isEnabled(),false);
+                    await Promise.race([initiated,new Promise((_,reject)=>setTimeout(()=>reject(Error('actual request timeout')),5000))]);
                     assert(request&&request.method()==='POST','no actual login request initiated');
                     await page.screenshot({path:'screenshots/'+w+'-auth-busy.png',fullPage:true});
                   }finally{release()}
