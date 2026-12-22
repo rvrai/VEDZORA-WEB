@@ -81,9 +81,25 @@ async function enforceLimits(req,env,email,action){
  const keys=await Promise.all([digest('blog-auth:ip:'+ip),digest('blog-auth:email:'+email)]);
  const result=await Promise.all([
   ...keys.map(key=>env.BLOG_AUTH_LIMITER.limit({key})),
-  ...(action==='login'&&env.BLOG_LOGIN_LIMITER?.limit?keys.map(key=>env.BLOG_LOGIN_LIMITER.limit({key})):[])
+  ...((action==='login'||action==='resend')&&env.BLOG_LOGIN_LIMITER?.limit?keys.map(key=>env.BLOG_LOGIN_LIMITER.limit({key})):[])
  ]);
  if(result.some(x=>!x?.success))issue(429,'Too many attempts. Try again later.');
+ // Edge quotas are best-effort and per-location. Login and credential-gated
+ // resend additionally share a serialized D1 budget by IP and normalized email.
+ if(action==='login'||action==='resend'){
+  const now=nowSec(),until=now+60;
+  const sql=`INSERT INTO blog_login_budget(key_hash,attempts,expires_at) VALUES(?,1,?)
+    ON CONFLICT(key_hash) DO UPDATE SET
+    attempts=CASE WHEN blog_login_budget.expires_at<=? THEN 1 ELSE blog_login_budget.attempts+1 END,
+    expires_at=CASE WHEN blog_login_budget.expires_at<=? THEN excluded.expires_at ELSE blog_login_budget.expires_at END
+    WHERE blog_login_budget.expires_at<=? OR blog_login_budget.attempts<5 RETURNING attempts`;
+  const budget=await Promise.all(keys.map(key=>first(env,sql,key,until,now,now,now)));
+  // Delete only a bounded indexed batch of expired keys. No passwords, tokens,
+  // raw email or IP are persisted. Never accept a login if either budget failed.
+  await run(env,`DELETE FROM blog_login_budget WHERE key_hash IN
+    (SELECT key_hash FROM blog_login_budget WHERE expires_at<=? ORDER BY expires_at LIMIT 32)`,now);
+  if(budget.some(x=>!x))issue(429,'Too many attempts. Try again later.');
+ }
 }
 async function reserveEmail(env){
  // UTC-day budget is shared by signup and explicit resend, before any mail API call.
@@ -105,10 +121,36 @@ async function providerCall(env,action,fields,fetcher){
  const key=providerKey(env),route=providerRoutes[action];
  if(!firebaseProject(env)||!key||!route)issue(503,'Registration and sign-in are temporarily unavailable.');
  const dest=new URL(identityToolkit+'/'+route);dest.searchParams.set('key',key);
- const res=await fetcher(dest.href,{method:'POST',redirect:'error',
+ const init={method:'POST',redirect:'manual',
   headers:{'Content-Type':'application/json','Accept':'application/json'},
   body:JSON.stringify(fields)
- });
+ };
+ async function request(target){return fetcher(target.href,init);}
+ let res=await request(dest);
+ if(res.status>=300&&res.status<400){
+  let next=null,category='missing_location';
+  try{
+   const location=res.headers.get('Location');
+   if(location){
+    next=new URL(location,dest);
+    if(next.origin!==dest.origin||next.protocol!=='https:'||next.username||next.password||next.hash)category='other_origin';
+    else if(decodeURIComponent(next.pathname)!==decodeURIComponent(dest.pathname))category='other_path';
+    else if([...next.searchParams.keys()].some(k=>k!=='key')||next.searchParams.getAll('key').length>1||
+     (next.searchParams.has('key')&&next.searchParams.get('key')!==key))category='unexpected_query';
+    else if(![307,308].includes(res.status))category='unsafe_redirect_status';
+    else{
+     next.searchParams.set('key',key);
+     category=next.href===dest.href?'loop':'same_endpoint';
+    }
+   }
+  }catch{category='invalid_location';}
+  if(category!=='same_endpoint'||!next)issue(503,'Registration and sign-in are temporarily unavailable.');
+  // A single validated equivalent Firebase HTTPS endpoint redirect may preserve POST; never forward credentials elsewhere.
+  res=await request(next);
+  if(res.status>=300&&res.status<400){
+   issue(503,'Registration and sign-in are temporarily unavailable.');
+  }
+ }
  let value=null;try{value=await res.json();}catch{}
  const code=firebaseCode(value);
  if(res.status===429||['TOO_MANY_ATTEMPTS_TRY_LATER','QUOTA_EXCEEDED'].includes(code))issue(429,'Too many attempts. Try again later.');
@@ -193,7 +235,7 @@ async function revoke(req,env){
  await run(env,'DELETE FROM blog_email_sessions WHERE token_hash=? OR refresh_hash=? OR previous_refresh_hash=?',a,b,b);
 }
 export function isEmailBlogAuthPath(path){return path==='/blog/auth'||path.startsWith(routePrefix);}
-export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
+export async function serveEmailBlogAuth(req,env,{fetcher=(url,init)=>fetch(url,init)}={}){
  const path=new URL(req.url).pathname;
  const action=path.startsWith(routePrefix)?path.slice(routePrefix.length):'';
  try{
@@ -236,15 +278,25 @@ export async function serveEmailBlogAuth(req,env,{fetcher=fetch}={}){
  }
 }
 export function createEmailAuthVerifier(env){
- return {async fetch(req){
+ async function verify(headers){
   try{
    if(!open(env)||!env.DB||!emailAuthIssuer(env))return response({error:'Unavailable.'},503);
-   if(req.method!=='GET'||req.url!=='https://blog-auth.internal/verify')return response({error:'Not found.'},404);
-   const token=cookie(req);if(!token)return response({error:'Sign in required.'},401);
+   const token=cookie({headers});if(!token)return response({error:'Sign in required.'},401);
    const user=await first(env,`SELECT issuer,subject,email FROM blog_email_sessions
     WHERE token_hash=? AND expires_at>? AND issuer=?`,await digest(token),Math.floor(Date.now()/1000),emailAuthIssuer(env));
    if(!user)return response({error:'Sign in required.'},401);
    return response({...user,email_verified:true});
-  }catch{return response({error:'Unavailable.'},503);}
- }};
+  }catch{
+   return response({error:'Unavailable.'},503);
+  }
+ }
+ return {
+  // In-process native verifier avoids constructing a synthetic service request URL.
+  // This method is never exposed as a public route, and only consumes the forwarded headers.
+  verify,
+  async fetch(req){
+   if(req.method!=='GET'||req.url!=='https://blog-auth.internal/verify')return response({error:'Not found.'},404);
+   return verify(req.headers);
+  }
+ };
 }

@@ -84,7 +84,8 @@ async function identity(req,env,{create=false,required=false,readRate=false}={})
  }
  if(![...forwarded.keys()].length){if(required)bad(401,'Sign in first.');return null;}
  // Service binding only; no network destination or signer is taken from user input.
- const auth=await env.BLOG_AUTH.fetch(new Request('https://blog-auth.internal/verify',{method:'GET',headers:forwarded,redirect:'error'}));
+ const auth=typeof env.BLOG_AUTH.verify==='function'?await env.BLOG_AUTH.verify(forwarded):
+  await env.BLOG_AUTH.fetch(new Request('https://blog-auth.internal/verify',{method:'GET',headers:forwarded,redirect:'error'}));
  if(auth.status===401||auth.status===403){if(required)bad(401,'Sign in first.');return null;}
  if(!auth.ok)bad(503,'Sign-in is temporarily unavailable.');
  let session;try{session=await auth.json();}catch{bad(503,'Sign-in is temporarily unavailable.');}

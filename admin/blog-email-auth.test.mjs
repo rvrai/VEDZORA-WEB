@@ -13,6 +13,7 @@ const lookup={users:[{localId:uid,email,emailVerified:true}]};
 const rejection=(message)=>Response.json({error:{message}},{status:400});
 function mock(){
  const db=new DatabaseSync(':memory:');db.exec(schema);db.exec(readFileSync(new URL('./migrations/0006_blog_session_refresh.sql',import.meta.url),'utf8'));
+  db.exec(readFileSync(new URL('./migrations/0008_blog_login_budget.sql',import.meta.url),'utf8'));
  const env={BLOG_ENABLED:'on',BLOG_NATIVE_AUTH_ENABLED:'on',BLOG_PUBLIC_ORIGIN:site,BLOG_FIREBASE_PROJECT_ID:project,
   BLOG_FIREBASE_API_KEY:'AIza'+'a'.repeat(35),
   BLOG_AUTH_LIMITER:{async limit({key}){assert.match(key,/^[a-f0-9]{64}$/);return {success:true};}},
@@ -23,9 +24,9 @@ function mock(){
  const calls=[], replies=new Map();
  const fallbacks={'accounts:signUp':token,'accounts:signInWithPassword':token,'accounts:lookup':lookup,'accounts:sendOobCode':{email}};
  const fetcher=async(raw,init)=>{
-  const url=new URL(raw),route=url.pathname.slice('/v1/'.length);
+  const url=new URL(raw),route=decodeURIComponent(url.pathname.slice('/v1/'.length));
   assert.equal(url.origin,'https://identitytoolkit.googleapis.com');assert.equal(url.searchParams.get('key'),env.BLOG_FIREBASE_API_KEY);
-  assert.equal(init.redirect,'error');assert.equal(init.method,'POST');
+  assert.equal(init.redirect,'manual');assert.equal(init.method,'POST');
   assert.equal(Object.keys(init.headers).length,2);
   const obj=JSON.parse(init.body);calls.push([route,obj]);const fn=replies.get(route);
   return fn?fn(obj):Response.json(fallbacks[route]);
@@ -153,4 +154,61 @@ test('strict login limiter blocks before Firebase credentials are submitted',asy
  const h=mock();
  const limited=await h.call('login',{email,password},{overrides:{BLOG_LOGIN_LIMITER:{limit:async()=>({success:false})}}});
  assert.equal(limited.status,429);assert.equal(h.calls.length,0);
+});
+
+test('provider redirects fail closed except a single equivalent HTTPS method-preserving endpoint',async()=>{
+ const cases=[
+  ['https://attacker.example/v1/accounts:signInWithPassword',307],
+  ['http://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',307],
+  ['https://u:p@identitytoolkit.googleapis.com/v1/accounts:signInWithPassword',307],
+  ['/v1/accounts:signUp',307],
+  ['/v1/accounts%3AsignInWithPassword?other=1',307],
+  ['/v1/accounts%3AsignInWithPassword?key=wrong',307],
+  ['/v1/accounts%3AsignInWithPassword#fragment',307],
+  ['/v1/accounts%3AsignInWithPassword',302]
+ ];
+ for(const [location,status] of cases){
+  const h=mock();
+  h.reply('signInWithPassword',()=>new Response(null,{status,headers:{Location:location}}));
+  assert.equal((await h.call('login',{email,password})).status,503);
+  assert.equal(h.calls.length,1,'no redirected credential request');
+ }
+ const good=mock();let attempts=0;
+ good.reply('signInWithPassword',()=>++attempts===1?
+  new Response(null,{status:307,headers:{Location:'/v1/accounts%3AsignInWithPassword'}}):
+  Response.json(token));
+ assert.equal((await good.call('login',{email,password})).status,200);
+ assert.equal(attempts,2);
+ const loop=mock();
+ loop.reply('signInWithPassword',()=>new Response(null,{status:307,headers:{Location:'/v1/accounts%3AsignInWithPassword'}}));
+ assert.equal((await loop.call('login',{email,password})).status,503);
+ assert.equal(loop.calls.length,2,'redirect cap prevents further forwarding');
+});
+
+test('native in-process verifier authenticates only the opaque cookie via forwarded headers',async()=>{
+ const h=mock();
+ const signed=await h.call('login',{email,password});
+ assert.equal(signed.status,200);
+ const local=createEmailAuthVerifier(h.env);
+ const good=await local.verify(new Headers({Cookie:cookie(signed.set)}));
+ assert.equal(good.status,200);
+ assert.equal((await good.json()).email_verified,true);
+ const forged=await local.verify(new Headers({Authorization:'Bearer somebody',Cookie:'__Host-vedzora-blog='+'0'.repeat(64)}));
+ assert.equal(forged.status,401);
+});
+
+test('D1 rejects sixth parallel credential attempt across email or IP; expiry resets without raw identities',async()=>{
+ const h=mock();h.reply('signInWithPassword',()=>rejection('INVALID_LOGIN_CREDENTIALS'));
+ const results=await Promise.all(Array.from({length:6},()=>h.call('login',{email,password})));
+ assert.deepEqual(results.map(x=>x.status).sort(),[401,401,401,401,401,429]);
+ assert.equal(h.calls.length,5);
+ assert.equal((await h.call('resend',{email,password})).status,429);
+ assert.equal((await h.call('login',{email:'different@example.test',password})).status,429);
+ assert.equal((await h.call('login',{email,password},{ip:'203.0.113.9'})).status,429);
+ const rows=h.db.prepare('SELECT * FROM blog_login_budget').all();
+ assert.ok(rows.every(x=>/^[a-f0-9]{64}$/.test(x.key_hash)&&x.attempts<=5));
+ assert.ok(!JSON.stringify(rows).includes(email));
+ h.db.prepare('UPDATE blog_login_budget SET expires_at=?').run(Math.floor(Date.now()/1000)-1);
+ assert.equal((await h.call('login',{email,password})).status,401);
+ assert.equal(h.db.prepare('SELECT count(*) n FROM blog_login_budget').get().n,2);
 });
