@@ -1,0 +1,58 @@
+/* Original pixel engineer. Decorative, no hit targets, no copied character assets. */
+.pet-anchor{
+ position:fixed;z-index:9;right:max(.75rem,env(safe-area-inset-right,0px));bottom:max(.7rem,env(safe-area-inset-bottom,0px));
+ width:44px;height:46px;pointer-events:none;user-select:none;
+}
+.pet-anchor[data-obscured]{visibility:hidden}
+.vedzora-pet{display:block;width:100%;height:100%;pointer-events:none;user-select:none;--pet-rope-phase:0;--pet-scroll-progress:0}
+.pet-sprite{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 3px #03102080)}
+.pet-rope-weave{stroke-dashoffset:var(--pet-rope-phase)}
+.pet-busy-rope{display:none}
+.vedzora-pet[data-pet-phase=busy] .pet-busy-rope{display:block}
+.vedzora-pet[data-pet-phase=busy] .pet-scroll-rope{display:none}
+.pet-body,.pet-arm-left,.pet-arm-right,.pet-foot-left,.pet-foot-right{transform-box:fill-box;transform-origin:center}
+.auth-submit{position:relative;isolation:isolate;overflow:hidden}
+.auth-pet-slot{
+ position:absolute;right:.24rem;top:50%;transform:translateY(-50%);
+ width:42px;height:42px;visibility:hidden;pointer-events:none;user-select:none;
+}
+.auth-form[aria-busy=true] .auth-submit{padding-inline:2.8rem}
+.auth-form[aria-busy=true] .auth-submit .auth-cta-arrow{display:none}
+.auth-form[aria-busy=true] .auth-pet-slot{visibility:visible}
+.auth-real-progress{
+ position:absolute;inset:auto 2.8rem .28rem .65rem;height:.2rem;border-radius:2px;overflow:hidden;
+ background:#071b3047;visibility:hidden;pointer-events:none;
+}
+.auth-form[aria-busy=true] .auth-real-progress{visibility:visible}
+.auth-form[aria-busy=true] .auth-real-progress::before{
+ content:"";position:absolute;inset:0 auto 0 0;width:36%;border-radius:2px;background:#071b30ad;
+}
+@media(max-width:760px){
+ .pet-anchor{right:max(.4rem,env(safe-area-inset-right,0px));bottom:calc(max(.55rem,env(safe-area-inset-bottom,0px)) + 4.1rem);width:31px;height:34px}
+ /* The fixed micro-character begins with reserved clearance; movement never changes page layout. */
+ html{scroll-padding-bottom:calc(var(--dock-space) + 2.3rem)}
+ body{padding-bottom:calc(var(--dock-space) + 2.3rem)}
+}
+@media(prefers-reduced-motion:no-preference){
+ .vedzora-pet[data-scroll-direction=down] .pet-body{transform:translateY(1px)}
+ .vedzora-pet[data-scroll-direction=up] .pet-body{transform:translateY(-1px)}
+ .vedzora-pet[data-scroll-direction=down] .pet-arm-right,.vedzora-pet[data-scroll-direction=up] .pet-arm-right{animation:pixel-pull .22s steps(2,end) infinite alternate}
+ .vedzora-pet[data-scroll-direction] .pet-foot-left{animation:pixel-step-left .24s steps(2,end) infinite alternate}
+ .vedzora-pet[data-scroll-direction] .pet-foot-right{animation:pixel-step-right .24s steps(2,end) infinite alternate}
+ .vedzora-pet[data-pet-phase=busy] .pet-body{animation:pixel-busy-pull .58s steps(3,end) infinite alternate}
+ .vedzora-pet[data-pet-phase=busy] .pet-arm-left{animation:pixel-busy-arm .29s steps(2,end) infinite alternate}
+ .vedzora-pet[data-pet-phase=busy] .pet-busy-rope .pet-rope-weave{animation:pixel-rope .55s steps(4,end) infinite}
+ .auth-form[aria-busy=true] .auth-real-progress::before{animation:auth-indeterminate-pet 1.05s ease-in-out infinite}
+}
+@keyframes pixel-pull{from{transform:translateY(-2px)}to{transform:translateY(1px)}}
+@keyframes pixel-step-left{from{transform:translateY(0)}to{transform:translateY(-2px)}}
+@keyframes pixel-step-right{from{transform:translateY(-2px)}to{transform:none}}
+@keyframes pixel-busy-pull{from{transform:translateX(-1px)}to{transform:translateX(2px)}}
+@keyframes pixel-busy-arm{from{transform:translateX(-2px)}to{transform:translateX(0)}}
+@keyframes pixel-rope{from{stroke-dashoffset:0}to{stroke-dashoffset:5}}
+@keyframes auth-indeterminate-pet{from{transform:translateX(-110%)}to{transform:translateX(280%)}}
+@media(prefers-reduced-motion:reduce){
+ .vedzora-pet *,.auth-real-progress::before{animation:none!important;transition:none!important;transform:none!important}
+ .auth-form[aria-busy=true] .auth-real-progress::before{width:100%;opacity:.55}
+}
+@media print{.pet-anchor,.auth-pet-slot,.auth-real-progress{display:none!important}}

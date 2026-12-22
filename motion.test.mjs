@@ -102,3 +102,35 @@ test('Work reel pagination follows actual nearest reference and handles reduced 
  pages[2].events.click();assert.equal(next.disabled,true);assert.equal(pages[2].attrs.get('aria-current'),'true');
  track.scrollLeft=0;track.events.scroll();assert.equal(prev.disabled,true);assert.equal(pages[0].attrs.get('aria-current'),'true');
 });
+
+import {petScrollState,petObstructs,mountPet} from './src/pet.mjs';
+test('pixel engineer scroll state is derived from real bounded scroll offsets',()=>{
+ assert.deepEqual(petScrollState(10,40,100),{offset:40,progress:.4,direction:'down',phase:19});
+ assert.deepEqual(petScrollState(90,20,100),{offset:20,progress:.2,direction:'up',phase:10});
+ assert.equal(petScrollState(30,30,100).direction,null);
+ assert.equal(petScrollState(0,999,100).progress,1);
+ assert.equal(petScrollState(0,0,0).progress,0);
+});
+test('pixel engineer hides over interactive or text surfaces and open dialogs',()=>{
+ const rect={left:0,top:0,right:40,bottom:40};
+ const doc={querySelector:()=>null,elementFromPoint:()=>({closest:()=>null})};
+ assert.equal(petObstructs(doc,rect),false);
+ doc.elementFromPoint=()=>({closest:()=>({tagName:'BUTTON'})});
+ assert.equal(petObstructs(doc,rect),true);
+ doc.querySelector=()=>({open:true});
+ assert.equal(petObstructs(doc,rect),true);
+});
+test('one decorative pet moves only when the actual auth form declares aria-busy and returns when settled',()=>{
+ const make=()=>({dataset:{},attrs:new Map(),setAttribute(k,v){this.attrs.set(k,v);},removeAttribute(k){this.attrs.delete(k);},hasAttribute(k){return this.attrs.has(k);},getAttribute(k){return this.attrs.get(k);},getBoundingClientRect(){return {left:0,top:0,right:44,bottom:46,width:44,height:46};},append(child){child.parentNode=this;}});
+ const pet=make(),anchor=make(),slot=make(),form=make();
+ anchor.querySelector=()=>pet;anchor.append(pet);form.querySelector=()=>slot;
+ pet.style={setProperty(){}};
+ const doc={querySelector(s){return ({'[data-pet-anchor]':anchor,'[data-blog-auth-form]':form,'dialog[open]':null}[s]);},elementFromPoint:()=>null,addEventListener(){},scrollingElement:{scrollHeight:1000}};
+ let change;const browser={scrollY:0,innerHeight:800,matchMedia:()=>({matches:true}),requestAnimationFrame:()=>1,addEventListener(){},clearTimeout(){},setTimeout:()=>2,MutationObserver:class{constructor(fn){change=fn;}observe(target,options){assert.equal(target,form);assert.deepEqual(options.attributeFilter,['aria-busy']);}}};
+ mountPet(doc,browser);
+ assert.equal(pet.parentNode,anchor);assert.equal(pet.dataset.petPhase,undefined);
+ form.setAttribute('aria-busy','true');change();
+ assert.equal(pet.parentNode,slot);assert.equal(pet.dataset.petPhase,'busy');
+ form.setAttribute('aria-busy','false');change();
+ assert.equal(pet.parentNode,anchor);assert.equal(pet.dataset.petPhase,undefined);
+});
