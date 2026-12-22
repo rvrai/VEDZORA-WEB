@@ -16,14 +16,14 @@ jobs:
         run: |
           set -euo pipefail
           git init --object-format=sha256
-          git fetch --no-tags --depth=1 https://github.com/rvrai/VEDZORA-WEB.git 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          git fetch --no-tags --depth=1 https://github.com/rvrai/VEDZORA-WEB.git 83a4e4ed01928a9f98130827312d706844f18b1f246e84dc70a2f15246286957
           git checkout --detach FETCH_HEAD
-          test "$(git rev-parse HEAD)" = 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          test "$(git rev-parse HEAD)" = 83a4e4ed01928a9f98130827312d706844f18b1f246e84dc70a2f15246286957
       - name: Build and validate snapshot (never deploy)
         shell: bash
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          test "$(git rev-parse HEAD)" = 83a4e4ed01928a9f98130827312d706844f18b1f246e84dc70a2f15246286957
           VEDZORA_BLOG_COMMUNITY=1 node build.mjs
           python3 check.py
           python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >"$RUNNER_TEMP/vedzora-static.log" 2>&1 &
@@ -59,7 +59,7 @@ jobs:
                 const page=await ctx.newPage();
                 await page.route('**/*',r=>r.request().url().startsWith(origin+'/')&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
                 const go=async path=>{let res=await page.goto(origin+path,{waitUntil:'domcontentloaded'});assert(res.ok());};
-                const fit=async()=>{const q=await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));assert(q.sw<=q.w+1,'horizontal overflow');};
+                const fit=async()=>{const q=await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));assert(q.sw<=q.w+1,'horizontal overflow '+JSON.stringify(q));};
                 await go('/');
                 await page.locator('#theme-switch').waitFor({state:'visible'});
                 await fit();
@@ -81,7 +81,7 @@ jobs:
                 for(const el of await page.locator('.chapter-transition').all()){
                   const cs=await el.evaluate(e=>{const c=getComputedStyle(e),p=getComputedStyle(e,'::before');return {background:c.backgroundImage,overflow:c.overflow,mask:p.maskImage,border:c.borderTopWidth,traces:e.querySelectorAll('.chapter-traces').length,nodes:e.querySelectorAll('circle').length};});
                   assert.equal(cs.background,'none');
-                  assert.equal(cs.overflow,'visible');
+                  assert(['clip','hidden'].includes(cs.overflow));
                   assert.equal(cs.border,'0px');
                   assert(cs.mask.includes('linear-gradient')&&cs.traces===1&&cs.nodes===3);
                 }
