@@ -86,7 +86,7 @@ jobs:
                   assert(cs.mask.includes('linear-gradient')&&cs.traces===1&&cs.nodes===3);
                 }
                 assert.equal(await page.locator('.hero').evaluate(e=>getComputedStyle(e).borderBottomWidth),'0px');
-                assert.equal(await page.locator('.home-services').evaluate(e=>getComputedStyle(e,'::before').maskComposite),'intersect');
+                assert((await page.locator('.home-services').evaluate(e=>getComputedStyle(e,'::before').maskComposite)).split(',').every(x=>x.trim()==='intersect'));
                 assert.equal(await page.locator('.feature').evaluate(e=>getComputedStyle(e).borderTopWidth),'0px');
                 const screenshots=async mode=>{
                   await page.evaluate(()=>window.scrollTo(0,0));
