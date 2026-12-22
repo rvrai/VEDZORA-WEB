@@ -1,7 +1,7 @@
 name: Validate and deploy Vedzora
 on:
   push:
-    branches: [main]
+    branches: [production, staging, testing]
   pull_request:
   workflow_dispatch:
     inputs:
@@ -59,7 +59,7 @@ jobs:
           if-no-files-found: error
   deploy:
     if: >-
-      github.ref == 'refs/heads/main' &&
+      github.ref == 'refs/heads/production' &&
       vars.VEDZORA_AUTO_DEPLOY == 'true' &&
       (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.publish))
     needs: check
