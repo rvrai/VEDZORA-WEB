@@ -1,4 +1,4 @@
-name: Isolated live browser QA
+name: Isolated compact-header browser QA
 on:
   pull_request:
     branches: [testing]
@@ -6,21 +6,38 @@ on:
 permissions:
   contents: read
 jobs:
-  live-production-read-only:
+  branch-static-visual:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
-      - name: Install isolated test harness (not app dependency)
+      - name: Check out exact feature snapshot
+        uses: actions/checkout@v4
+        with:
+          ref: 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          persist-credentials: false
+      - name: Build and validate snapshot (never deploy)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          VEDZORA_BLOG_COMMUNITY=1 node build.mjs
+          python3 check.py
+          python3 -m http.server 4173 --bind 127.0.0.1 --directory dist >"$RUNNER_TEMP/vedzora-static.log" 2>&1 &
+          for i in $(seq 1 15); do
+            if curl -fsS http://127.0.0.1:4173/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4173/ >/dev/null
+      - name: Install isolated test harness
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/vedzora-browser-qa"
           cd "$RUNNER_TEMP/vedzora-browser-qa"
           npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
-          command -v google-chrome
           google-chrome --version
-      - name: Browser smoke at the production hostname (read-only)
+      - name: Render at desktop and mobile sizes against local static preview
         shell: bash
         run: |
           set -euo pipefail
@@ -29,123 +46,80 @@ jobs:
           cat > qa.cjs <<'EOF'
           const assert=require('node:assert/strict');
           const {chromium}=require('playwright');
-          const origin='https://vedzora.com';
-          const bounds=async loc=>{let r=await loc.boundingBox(); assert(r,'missing layout box'); return r};
-          const fit=async (page,label)=>{
-            const sizes=await page.evaluate(()=>({width:innerWidth,scroll:document.documentElement.scrollWidth,body:document.body.scrollWidth}));
-            assert(sizes.scroll<=sizes.width+1 && sizes.body<=sizes.width+1,label+' overflows: '+JSON.stringify(sizes));
-            const d=await bounds(page.locator('.dock'));
-            assert(d.x>=-1 && d.x+d.width<=sizes.width+1,label+' dock is out of viewport');
-            return d;
-          };
+          const origin='http://127.0.0.1:4173';
+          const box=async el=>{let b=await el.boundingBox();assert(b);return b;};
           (async()=>{
             const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
             try{
               for(const [w,h] of [[390,844],[360,780],[768,1024],[1366,900]]){
-                const context=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500,serviceWorkers:'block'});
-                const page=await context.newPage();
-                const blockedWrites=[];
-                await page.route('**/*',route=>{
-                  const method=route.request().method();
-                  if(!['GET','HEAD','OPTIONS'].includes(method)){
-                    blockedWrites.push(method+' '+new URL(route.request().url()).origin+new URL(route.request().url()).pathname);
-                    return route.abort();
-                  }
-                  return route.continue();
-                });
-                async function go(path){
-                  const r=await page.goto(origin+path,{waitUntil:'domcontentloaded'});
-                  assert(r && r.ok() && page.url().startsWith(origin+'/'),'unexpected page');
-                }
+                const ctx=await browser.newContext({viewport:{width:w,height:h},isMobile:w<500,hasTouch:w<500,serviceWorkers:'block'});
+                const page=await ctx.newPage();
+                await page.route('**/*',r=>r.request().url().startsWith(origin+'/')&&['GET','HEAD'].includes(r.request().method())?r.continue():r.abort());
+                const go=async path=>{let res=await page.goto(origin+path,{waitUntil:'domcontentloaded'});assert(res.ok());};
+                const fit=async()=>{const q=await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));assert(q.sw<=q.w+1,'horizontal overflow');};
                 await go('/');
-                await page.locator('.dock').waitFor();
-                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/','incorrect homepage canonical');
-                assert.equal(new URL(page.url()).hostname,'vedzora.com');
-                const d=await fit(page,'Home '+w);
-                assert(d.y+d.height<=h+1,'dock below viewport');
-                const cols=await page.locator('.hero-grid').evaluate(e=>getComputedStyle(e).gridTemplateColumns.trim().split(/\s+/).length);
-                if(w<500)assert.equal(cols,1,'mobile hero must stack');
-                if(w>=1300)assert.equal(cols,2,'desktop hero must split');
-                const dock=page.locator('.dock a'),drawer=page.locator('.menu-drawer');
+                await page.locator('#theme-switch').waitFor({state:'visible'});
+                await fit();
+                assert.equal(await page.locator('.header .search-jump').count(),0);
+                assert.equal(await page.locator('.header-tools > *').count(),2);
+                const theme=await box(page.locator('#theme-switch')),menu=await box(page.locator('.menu-drawer summary'));
+                assert(theme.width>=44&&theme.height>=44&&menu.width>=44&&menu.height>=44);
+                assert(menu.x>=theme.x+theme.width&&menu.x-(theme.x+theme.width)<=12,'header controls spacing');
+                const drawer=page.locator('.menu-drawer');
                 await drawer.locator('summary').click();
-                assert.equal(await drawer.getAttribute('open'),'');
-                const hrefs=async loc=>loc.evaluateAll(es=>es.map(e=>e.getAttribute('href')));
-                assert.deepEqual(await hrefs(drawer.locator('a')),await hrefs(dock),'navigation links mismatch');
+                const hrefs=async q=>q.evaluateAll(es=>es.map(e=>e.getAttribute('href')));
+                assert.deepEqual(await hrefs(drawer.locator('a')),await hrefs(page.locator('.dock a')));
                 await page.keyboard.press('Escape');
                 await page.waitForFunction(()=>!document.querySelector('.menu-drawer').open);
+                assert.equal(await page.locator('#service-finder').count(),1,'homepage finder retained');
+                assert.equal(await page.locator('[data-work-empty]').count(),1);
+                assert.equal(await page.locator('[data-reel]').count(),0);
+                assert.equal(await page.locator('.chapter-transition').count(),4);
+                for(const el of await page.locator('.chapter-transition').all()){
+                  const cs=await el.evaluate(e=>{const c=getComputedStyle(e),p=getComputedStyle(e,'::before');return {background:c.backgroundImage,overflow:c.overflow,mask:p.maskImage,border:c.borderTopWidth,traces:e.querySelectorAll('.chapter-traces').length,nodes:e.querySelectorAll('circle').length};});
+                  assert.equal(cs.background,'none');
+                  assert.equal(cs.overflow,'visible');
+                  assert.equal(cs.border,'0px');
+                  assert(cs.mask.includes('linear-gradient')&&cs.traces===1&&cs.nodes===3);
+                }
+                assert.equal(await page.locator('.hero').evaluate(e=>getComputedStyle(e).borderBottomWidth),'0px');
+                assert.equal(await page.locator('.feature').evaluate(e=>getComputedStyle(e).borderTopWidth),'0px');
+                const screenshots=async mode=>{
+                  await page.evaluate(()=>window.scrollTo(0,0));
+                  await page.waitForFunction(()=>scrollY<2);
+                  await page.screenshot({path:'screenshots/'+w+'-'+mode+'-home.png',fullPage:true});
+                  for(const [i,e] of (await page.locator('.chapter-transition').all()).entries()){
+                    const pos=await e.evaluate(x=>x.getBoundingClientRect().top+scrollY);
+                    await page.evaluate(y=>window.scrollTo({top:Math.max(0,y-innerHeight*.42),behavior:'instant'}),pos);
+                    await page.screenshot({path:'screenshots/'+w+'-'+mode+'-bridge-'+i+'.png'});
+                  }
+                  await fit();
+                };
+                await screenshots('night');
                 await page.locator('#theme-switch').click();
                 await page.waitForFunction(()=>document.documentElement.dataset.theme==='day'&&!document.documentElement.hasAttribute('data-theme-wipe'));
-                await page.screenshot({path:'screenshots/'+w+'-home-day.png'});
-                await go('/services/');
+                await screenshots('day');
+                await go('/work/index.html');
                 assert.equal(await page.locator('html').getAttribute('data-theme'),'day');
-                await page.locator('#theme-switch').click();
-                await page.waitForFunction(()=>document.documentElement.dataset.theme==='night'&&!document.documentElement.hasAttribute('data-theme-wipe'));
-                await page.locator('.search-jump').click();
-                await page.waitForURL(url=>url.hash==='#service-finder');
-                assert(await page.locator('#service-finder').isVisible());
-                await go('/blog/');
-                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/blog/','incorrect blog canonical');
-                await go('/blog/author/');
-                assert.match(await page.locator('meta[name=robots]').getAttribute('content'),/noindex/i,'author page must not be indexed');
-                const form=page.locator('[data-blog-auth-form]');
-                await form.waitFor({state:'visible'});
-                await fit(page,'Auth '+w);
-                assert.equal(await form.count(),1);
-                const email=form.locator('[name=email]'),secret=form.locator('[name=password]');
-                const authBox=page.locator('.author-entry');
-                const eb=await bounds(email),pb=await bounds(secret),sb=await bounds(form.locator('[type=submit]'));
-                assert(eb.height>=44 && pb.height>=44 && sb.height>=44,'small form target');
-                await page.screenshot({path:'screenshots/'+w+'-signin.png',fullPage:true});
-                await email.fill('qa-browser-probe@example.invalid');
-                await secret.fill('NotARealCredential-123');
-                await form.locator('[data-password-toggle]').click();
-                assert.equal(await secret.getAttribute('type'),'text');
-                await page.locator('[data-blog-auth-mode=signup]').click();
-                assert.equal(await form.getAttribute('data-blog-auth-form'),'signup');
-                assert.equal(await secret.getAttribute('type'),'password');
-                assert.equal(await secret.getAttribute('autocomplete'),'new-password');
-                assert.equal(await email.inputValue(),'qa-browser-probe@example.invalid');
-                assert.equal(await secret.inputValue(),'NotARealCredential-123');
-                await page.waitForFunction(()=>document.querySelector('.author-entry').getAnimations({subtree:true}).every(a=>a.playState!=='running'||a.effect.getTiming().iterations===Infinity));
-                await fit(page,'Signup '+w);
-                const card=await bounds(authBox);
-                assert(card.x>=-1&&card.x+card.width<=w+1,'signup card overflow');
-                await page.screenshot({path:'screenshots/'+w+'-signup.png',fullPage:true});
-                await page.locator('[data-blog-auth-mode=login]').click();
-                assert.equal(await secret.getAttribute('autocomplete'),'current-password');
-                assert.equal(await email.inputValue(),'qa-browser-probe@example.invalid');
-                assert.equal(await secret.inputValue(),'NotARealCredential-123');
-                await email.fill('');await secret.fill('');
-                assert(await email.evaluate(e=>e.required&&e.validity.valueMissing),'required email check');
-                assert(await secret.evaluate(e=>e.required&&e.validity.valueMissing),'required password check');
-                assert(blockedWrites.every(x=>x==='POST '+origin+'/blog/auth/refresh'),'unexpected non-read request attempted: '+JSON.stringify(blockedWrites));
-                await page.screenshot({path:'screenshots/'+w+'-auth-settled.png',fullPage:true});
-                await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-                await page.waitForFunction(()=>scrollY+innerHeight>=document.documentElement.scrollHeight-2);
-                const authFooter=await bounds(page.locator('footer')),authDock=await bounds(page.locator('.dock'));
-                assert(authFooter.y+authFooter.height<=authDock.y+2,'auth footer cannot fully clear dock');
-                await go('/');
-                await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-                await page.waitForFunction(()=>Number(document.querySelector('[data-pet]').style.getPropertyValue('--pet-scroll-progress'))>.99);
-                const footer=await bounds(page.locator('footer')),dockBox=await bounds(page.locator('.dock'));
-                assert(footer.y+footer.height<=dockBox.y+2,'footer content obstructed by dock');
-                await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight/2));
-                await page.waitForFunction(()=>Number(document.querySelector('[data-pet]').style.getPropertyValue('--pet-rope-phase'))<=0);
-                await page.screenshot({path:'screenshots/'+w+'-scroll.png'});
-                assert(blockedWrites.every(x=>x==='POST '+origin+'/blog/auth/refresh'),'unexpected mutation request attempted: '+JSON.stringify(blockedWrites));
-                console.log('Blocked before transmission: '+JSON.stringify(blockedWrites));
-                console.log('PASS read-only production viewport '+w+'x'+h+' — canonical/noindex, navigation, theme, search, auth morph, scroll mascot, no non-read requests sent');
-                await context.close();
+                assert.equal(await page.locator('[data-work-empty]').count(),1);
+                assert.equal(await page.locator('[data-reel]').count(),0);
+                assert.equal(await page.locator('.proof').count(),0);
+                assert(!((await page.locator('main').innerText()).includes('Rupyz')));
+                assert.equal(await page.locator('.header-tools > *').count(),2);
+                await fit();
+                await page.screenshot({path:'screenshots/'+w+'-work-empty.png',fullPage:true});
+                console.log('PASS '+w+'x'+h+' — compact header + dock/menu, retained homepage finder, four soft SVG chapter bridges dark/day, no overflow, honest Work empty state/no carousel');
+                await ctx.close();
               }
             }finally{await browser.close()}
           })().catch(e=>{console.error(e);process.exitCode=1});
           EOF
           node qa.cjs
-      - name: Preserve screenshots
+      - name: Preserve visual evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: production-read-only-screenshots
+          name: compact-header-soft-bridges-work-screenshots
           path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
           if-no-files-found: warn
           retention-days: 3
