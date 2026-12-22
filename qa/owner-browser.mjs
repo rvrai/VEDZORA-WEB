@@ -20,9 +20,10 @@ async function bounds(page){
  const width=await page.evaluate(()=>({viewport:innerWidth,width:document.documentElement.scrollWidth}));
  assert.ok(width.width<=width.viewport+2,JSON.stringify(width));
 }
+let currentPage;
 try{
  const desktop=await browser.newContext({viewport:{width:1440,height:900}});
- let p=await desktop.newPage();p.on('dialog',d=>d.accept());
+ let p=await desktop.newPage();currentPage=p;p.on('dialog',d=>d.accept());
  await p.goto(admin);await p.getByRole('heading',{name:'Owner sign-in'}).waitFor();
  await p.getByLabel('Email address').fill('member@example.test');
  await p.getByLabel('Password').fill('Invalid disposable fixture');
@@ -54,7 +55,7 @@ try{
  await p.screenshot({path:'owner-qa-shots/desktop-moderation.png',fullPage:true});await bounds(p);
  await p.getByRole('button',{name:'Sign out'}).click();await p.getByRole('heading',{name:'Owner sign-in'}).waitFor();assert.equal(await p.evaluate(async()=>(await fetch('/owner/api/state')).status),401);await desktop.close();
  for(const viewport of [{width:390,height:844},{width:768,height:1024}]){
-  const context=await browser.newContext({viewport}),mobile=await context.newPage();await signin(mobile);await bounds(mobile);
+  const context=await browser.newContext({viewport}),mobile=await context.newPage();currentPage=mobile;await signin(mobile);await bounds(mobile);
   await tab(mobile,'hero').click();await bounds(mobile);
   await mobile.getByLabel('Main heading').waitFor();assert.ok(await mobile.getByRole('button',{name:'Save draft'}).isDisabled());
   await mobile.screenshot({path:'owner-qa-shots/editor-'+viewport.width+'.png',fullPage:true});
@@ -63,4 +64,4 @@ try{
   await context.close();
  }
  console.log('OWNER_BROWSER_PASS desktop + 390px + 768px actual fixture, edit/reorder/hide/draft/preview/publish/rollback/moderation/logout. No hosted data or external provider calls.');
-}finally{await browser.close();}
+}catch(e){if(currentPage&&!currentPage.isClosed()){console.log('Fixture feedback:',await currentPage.locator('#feedback').textContent().catch(()=>''));await currentPage.screenshot({path:'owner-qa-shots/failure.png',fullPage:true}).catch(()=>{});}throw e;}finally{await browser.close();}
