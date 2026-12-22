@@ -14,7 +14,7 @@ jobs:
       - name: Check out exact feature snapshot
         uses: actions/checkout@v4
         with:
-          ref: 863290e3895b04497e21ea2c6d92495f85addec1eadb83791b6279b0a49c0cbb
+          ref: feature/compact-header
           persist-credentials: false
       - name: Build and validate snapshot (never deploy)
         shell: bash
