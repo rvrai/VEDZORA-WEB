@@ -39,6 +39,7 @@ function attachments(out,items){
 async function initialize(area){
  const status=area.querySelector('[role="status"]');
  status.textContent=area.dataset.community==='author'?'Checking your account…':'Loading articles…';
+ if(area.dataset.community==='author')status.setAttribute('data-feedback','busy');
  const session=await api.session().then(value=>({...value,available:true})).catch(()=>({user:null,available:false}));
  if(area.dataset.community==='author'){
   await authors(area,status,session);
@@ -198,12 +199,13 @@ async function discuss(parent,post,session){
 async function authors(area,status,session){
  const workspace=area.querySelector('.author-workspace'),auth=area.querySelector('.community-account');
  if(!session.user){
-  if(!session.available){status.textContent='Account access is unavailable right now. Please try again later.';return;}
-  status.textContent=session.refreshThrottledMessage||'Sign in to write, save drafts, and submit an article.';
+  if(!session.available){area.dataset.authorView='unavailable';status.setAttribute('data-feedback','caution');status.textContent='Account access is unavailable right now. Please try again later.';return;}
+  area.dataset.authorView='auth';status.setAttribute('data-feedback',session.refreshThrottledMessage?'caution':'neutral');status.textContent=session.refreshThrottledMessage||'';
   const widget=area.querySelector('[data-blog-auth]');
   if(widget)mountBlogAuth(widget,authApi,()=>location.reload());
   return;
  }
+ area.dataset.authorView='workspace';status.removeAttribute('data-feedback');
  const signOut=el('button','Sign out',{type:'button',class:'blog-button'});
  auth.append(el('p','Signed in as '+line(session.user.display_name,80)),signOut);
  const form=workspace.querySelector('#author-form');

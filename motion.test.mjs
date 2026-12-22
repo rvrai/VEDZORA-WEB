@@ -45,3 +45,60 @@ test('navigation pill glides between native links and snaps under reduced motion
  handlers.focusin({target:{closest:()=>b}});
  assert.equal(calls.at(-1).opts.duration,0);
 });
+
+// Liquid glass navigation, mode, and real-reference pagination tests.
+import {themeMode,applyTheme,initTheme,currentHomeRoute,initNavigation,closestPage,initReel} from './src/design-shell.mjs';
+const element=()=>{
+ const attrs=new Map(),events={};
+ return {attrs,events,dataset:{},hidden:true,disabled:false,textContent:'',
+  setAttribute(k,v){attrs.set(k,v)},removeAttribute(k){attrs.delete(k)},
+  addEventListener(k,v){events[k]=v},dispatchEvent(e){this.lastEvent=e.type}
+ };
+};
+test('Theme uses one independent preference, and storage denial keeps the chosen visual mode',()=>{
+ const root={dataset:{}},button=element(),label=element(),saved=new Map();
+ button.querySelector=()=>label;
+ assert.equal(themeMode(root),'night');
+ applyTheme(root,button,'day',{setItem:(k,v)=>saved.set(k,v)});
+ assert.equal(themeMode(root),'day');assert.equal(button.attrs.get('aria-pressed'),'true');assert.equal(label.textContent,'Day');
+ assert.equal(saved.get('vedzora:theme:v1'),'day');
+ applyTheme(root,button,'night',{setItem(){throw Error('blocked')}});
+ assert.equal(themeMode(root),'night');assert.equal(button.attrs.get('aria-pressed'),'false');
+});
+test('Theme toggle remains operational when transitions and storage are unavailable',()=>{
+ const root={dataset:{}},button=element(),label=element(),windowEvents={};button.querySelector=()=>label;
+ const browser={get localStorage(){throw Error('blocked')},matchMedia:()=>({matches:true}),addEventListener:(k,v)=>windowEvents[k]=v};
+ initTheme({documentElement:root,querySelector:()=>button},browser);
+ assert.equal(button.hidden,false);
+ button.events.click();assert.equal(themeMode(root),'day');
+ button.events.click();assert.equal(themeMode(root),'night');
+ windowEvents.storage({key:'vedzora:theme:v1',newValue:'day'});
+ assert.equal(themeMode(root),'day');
+});
+test('Home and approach indicate the same actual link in both independent navigation surfaces',()=>{
+ assert.equal(currentHomeRoute('#approach'),'approach');assert.equal(currentHomeRoute('#service-finder'),'home');
+ const navs=[element(),element()];
+ navs.forEach(nav=>{nav.links=['home','approach','services'].map(navId=>Object.assign(element(),{dataset:{navId}}));nav.querySelectorAll=()=>nav.links;});
+ const browser={location:{hash:''},Event:class{constructor(type){this.type=type}},events:{},addEventListener(k,v){this.events[k]=v}};
+ const doc={body:{dataset:{route:'/'}},readyState:'complete',querySelector:()=>null,querySelectorAll:()=>navs};
+ initNavigation(doc,browser);
+ assert.deepEqual(navs.map(n=>n.links.map(x=>x.attrs.get('aria-current'))),[['page',undefined,undefined],['page',undefined,undefined]]);
+ browser.location.hash='#approach';browser.events.hashchange();
+ assert.deepEqual(navs.map(n=>n.links.map(x=>x.attrs.get('aria-current'))),[[undefined,'location',undefined],[undefined,'location',undefined]]);
+ assert.equal(navs[0].lastEvent,'vedzora:navchange');
+});
+test('Work reel pagination follows actual nearest reference and handles reduced motion',()=>{
+ assert.equal(closestPage([0,100,210],170),2);assert.equal(closestPage([],12),0);
+ const track=element(),controls=element(),reel=element(),prev=element(),next=element(),status=element();
+ const pages=[element(),element(),element()];
+ Object.assign(track,{scrollLeft:0,scrollWidth:900,clientWidth:300,clientLeft:0,children:[0,300,600].map(left=>({getBoundingClientRect:()=>({left:left-track.scrollLeft})})),getBoundingClientRect:()=>({left:0}),scrollTo(o){this.scrollLeft=o.left;this.lastScroll=o}});
+ controls.querySelector=selector=>({'[data-reel-prev]':prev,'[data-reel-next]':next,'[data-reel-status]':status}[selector]);
+ controls.querySelectorAll=()=>pages;
+ reel.querySelector=selector=>selector.includes('track')?track:controls;
+ const browser={matchMedia:()=>({matches:true}),addEventListener(){}};
+ initReel(reel,browser);assert.equal(track.tabIndex,0);assert.equal(controls.hidden,false);
+ assert.equal(status.textContent,'Reference 1 of 3');assert.equal(prev.disabled,true);
+ next.events.click();assert.equal(track.lastScroll.left,300);assert.equal(track.lastScroll.behavior,'auto');assert.equal(status.textContent,'Reference 2 of 3');
+ pages[2].events.click();assert.equal(next.disabled,true);assert.equal(pages[2].attrs.get('aria-current'),'true');
+ track.scrollLeft=0;track.events.scroll();assert.equal(prev.disabled,true);assert.equal(pages[0].attrs.get('aria-current'),'true');
+});

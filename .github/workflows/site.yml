@@ -214,10 +214,8 @@ jobs:
           TESTING_FIREBASE_PROJECT_ID: ${{ vars.TESTING_FIREBASE_PROJECT_ID }}
           TESTING_SCHEMA_VERSION: ${{ vars.TESTING_SCHEMA_VERSION }}
         run: |
-          test "$TESTING_D1_DATABASE_ID" != "6839c1ef-67cd-410c-af71-38dd36240899"
-          test "$TESTING_KV_NAMESPACE_ID" != "91048ccdaf2c470091d1dbe54e49ed84"
-          [[ "$TESTING_D1_DATABASE_ID" =~ ^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$ ]]
-          [[ "$TESTING_KV_NAMESPACE_ID" =~ ^[a-f0-9]{32}$ ]]
+          test "$TESTING_D1_DATABASE_ID" = "9c5138a4-6d3c-4ae0-bd96-5266602b03a4"
+          test "$TESTING_KV_NAMESPACE_ID" = "c3328c2c2502496985397e3bff5ce001"
           test "$TESTING_SCHEMA_VERSION" = "0008"
           [[ "$TESTING_FIREBASE_PROJECT_ID" =~ ^vedzora-testing(-[a-z0-9]+)?$ ]]
           python3 - <<'PY'

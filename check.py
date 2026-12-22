@@ -3,10 +3,15 @@ from pathlib import Path
 import re
 root=Path('dist')
 class Page(HTMLParser):
-    def __init__(self): super().__init__(); self.ids=set(); self.refs=[]; self.h1=0; self.control_ids=set(); self.labels=set()
+    def __init__(self): super().__init__(); self.ids=set(); self.refs=[]; self.h1=0; self.control_ids=set(); self.labels=set(); self.nav=None; self.navs={}; self.dock_current=0; self.menu_current=0
     def handle_starttag(self,t,attrs):
         a=dict(attrs)
         assert not any(k.startswith('on') for k in a), (t, a)
+        if t=='nav':
+            self.nav=a.get('aria-label')
+            self.navs.setdefault(self.nav,[])
+        if t=='a' and self.nav in {'Menu navigation','Primary navigation'}:
+            self.navs[self.nav].append((a.get('data-nav-id'),a.get('href'),a.get('aria-current')))
         if t=='h1': self.h1+=1
         if 'id' in a:
             assert a['id'] not in self.ids,a['id']
@@ -14,6 +19,8 @@ class Page(HTMLParser):
             if t in {'textarea','select','input'}: self.control_ids.add(a['id'])
         if t=='label': self.labels.add(a.get('for'))
         if t in ('a','link','script','img'): self.refs.extend(a[k] for k in ('href','src') if k in a)
+    def handle_endtag(self,t):
+        if t=='nav': self.nav=None
 pages=sorted(root.rglob('*.html'))
 blog_live = (root/'blog/author/index.html').is_file()
 assert len(pages)==(9 if blog_live else 8), pages
@@ -25,7 +32,13 @@ if blog_live:
     assert 'class="author-workspace" hidden' in author and 'class="author-upload"' in author
     assert 'name="robots" content="noindex' in author and author.count('data-format=')==11
     assert 'Photos are compressed to WebP before uploading' in author
-    assert 'data-blog-auth-form="signup"' in author and 'data-blog-auth-form="login"' in author
+    assert author.count('data-blog-auth-form=')==1 and 'data-blog-auth-form="login"' in author
+    assert 'data-blog-auth-mode="signup"' in author and 'data-blog-auth-mode="login"' in author
+    assert 'class="author-entry-layout"' in author and 'class="author-story"' in author
+    assert 'data-author-view="loading"' in author and 'data-author-heading' in author
+    assert author.count('id="blog-auth-email"')==1 and author.count('id="blog-auth-password"')==1
+    assert 'data-password-toggle aria-label="Show password" aria-pressed="false" aria-controls="blog-auth-password"' in author
+    assert 'data-password-hint' in author and 'data-auth-motion' in author
     assert 'Check your inbox' in author and 'data-blog-auth-notice' in author
     assert 'data-blog-auth-form="verify"' not in author and 'one-time-code' not in author
     assert 'Continue with Google' not in author
@@ -41,6 +54,14 @@ for f in pages:
     s=f.read_text()
     p=Page();p.feed(s);parsed[f]=p
     assert p.h1==1 and 'main' in p.ids and p.control_ids<=p.labels,f
+    assert p.navs['Primary navigation']==p.navs['Menu navigation'],(f,p.navs)
+    routes=p.navs['Primary navigation']
+    assert routes and routes[0][:2]==('home','/index.html'),(f,routes)
+    assert all(identifier and url for identifier,url,current in routes),(f,routes)
+    assert sum(current is not None for _,_,current in routes)==1,(f,routes)
+    assert 'class="desktop"' not in s and 'class="dock" aria-label="Primary navigation"' in s,f
+    assert 'class="mobile menu-drawer"' in s and 'id="theme-switch"' in s and 'aria-label="Find a service"' in s,f
+    assert 'src="/theme-init.js"' in s and 'src="/design-shell.mjs"' in s and 'href="/liquid-glass.css"' in s,f
     for k in ('name="description"','name="viewport"','Content-Security-Policy'):
         assert k in s,(f,k)
 for f,p in parsed.items():
@@ -96,4 +117,11 @@ assert 'id="finder-clear-confirm"' in home and 'id="finder-clear-hold"' in home
 assert 'class="circuit-viewport"' in home and 'class="magnetic-mark" aria-hidden="true"' in home
 for page in pages:
     if page != root/'index.html': assert 'service-finder.mjs' not in page.read_text(), page
+assert 'data-reel-track id="home-references"' in home
+work=(root/'work/index.html').read_text()
+assert 'data-reel-track id="work-references"' in work
+assert 'data-reel-prev' in work and 'data-reel-next' in work and work.count('data-reel-page=')>=2
+glass=(root/'liquid-glass.css').read_text()
+assert 'env(safe-area-inset-bottom,0px)' in glass and 'position:fixed' in glass
+assert ':root[data-theme=day]' in glass and 'prefers-reduced-motion:reduce' in glass
 print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')
