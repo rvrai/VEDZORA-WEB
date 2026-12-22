@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  live-staging-read-only:
+  live-production-read-only:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -19,7 +19,7 @@ jobs:
           cd "$RUNNER_TEMP/vedzora-browser-qa"
           npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
           google-chrome --version
-      - name: Read-only live browser checks on staging
+      - name: Read-only live browser checks on production
         shell: bash
         run: |
           set -euo pipefail
@@ -28,7 +28,7 @@ jobs:
           cat > qa.cjs <<'EOF'
           const assert=require('node:assert/strict');
           const {chromium}=require('playwright');
-          const origin='https://staging.vedzora.com';
+          const origin='https://vedzora.com';
           const box=async el=>{let b=await el.boundingBox();assert(b);return b;};
           (async()=>{
             const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
@@ -41,6 +41,7 @@ jobs:
                 const fit=async()=>{const q=await page.evaluate(()=>({w:innerWidth,sw:document.documentElement.scrollWidth}));assert(q.sw<=q.w+1,'horizontal overflow '+JSON.stringify(q));};
                 await go('/');
                 await page.locator('#theme-switch').waitFor({state:'visible'});
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/');
                 await fit();
                 assert.equal(await page.locator('.header .search-jump').count(),0);
                 assert.equal(await page.locator('.header-tools > *').count(),2);
@@ -83,6 +84,7 @@ jobs:
                 await page.waitForFunction(()=>document.documentElement.dataset.theme==='day'&&!document.documentElement.hasAttribute('data-theme-wipe'));
                 await screenshots('day');
                 await go('/work/index.html');
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/work/');
                 assert.equal(await page.locator('html').getAttribute('data-theme'),'day');
                 assert.equal(await page.locator('[data-work-empty]').count(),1);
                 assert.equal(await page.locator('[data-reel]').count(),0);
@@ -91,6 +93,8 @@ jobs:
                 assert.equal(await page.locator('.header-tools > *').count(),2);
                 await fit();
                 await page.screenshot({path:'screenshots/'+w+'-work-empty.png',fullPage:true});
+                await go('/blog/');
+                assert.equal(await page.locator('link[rel=canonical]').getAttribute('href'),origin+'/blog/');
                 await go('/blog/author/');
                 await page.locator('[data-blog-auth-form]').waitFor({state:'visible'});
                 assert.equal(await page.locator('[data-blog-auth-form]').count(),1);
@@ -108,7 +112,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: staging-compact-ui-live-screenshots
+          name: production-compact-ui-live-screenshots
           path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
           if-no-files-found: warn
           retention-days: 3
