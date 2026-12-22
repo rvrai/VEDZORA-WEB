@@ -3,45 +3,30 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const script=readFileSync(new URL('./src/motion.js',import.meta.url),'utf8');
-const key='vedzora:decorative-motion-paused';
-function page({reduce=false,store=new Map(),storageError=false}={}){
- const handlers={}, windows={}, media={}, data={};
- let removed=false;
- const legacy={remove:()=>removed=true};
- const label={append(node,text){this.child=node;this.text=text;}};
- const control={checked:false,addEventListener:(k,v)=>handlers[k]=v};
- const footer={append(node){this.child=node;}};
- const query={matches:reduce,addEventListener:(k,v)=>media[k]=v};
- const window={matchMedia:()=>query,addEventListener:(k,v)=>windows[k]=v,
-  localStorage:{getItem:k=>{if(storageError)throw Error();return store.get(k);},setItem:(k,v)=>{if(storageError)throw Error();store.set(k,v);}}};
- const document={documentElement:{dataset:data},querySelector:q=>q==='.footer .foot'?footer:legacy,createElement:t=>t==='input'?control:label};
+function page({reduce=false}={}){
+ const events={},media={},data={};let created=0;
+ const query={matches:reduce,addEventListener:(event,fn)=>media[event]=fn};
+ const window={matchMedia:()=>query,addEventListener:(event,fn)=>events[event]=fn};
+ const document={documentElement:{dataset:data},createElement(){created++;throw Error('No motion controls may be created');}};
  runInNewContext(script,{window,document});
- return {removed,data,control,label,footer,query,media,handlers,windows,store};
+ return {data,created,events,query,media};
 }
-test('hero pause button is removed; footer preference pauses motion and persists',()=>{
- const a=page();
- assert.equal(a.removed,true);assert.equal(a.footer.child,a.label);assert.equal(a.control.type,'checkbox');
- assert.equal(a.label.hidden,false);assert.equal(a.data.decorMotion,'playing');assert.equal(a.data.decorIntro,'');
- a.control.checked=true;a.handlers.change();
- assert.equal(a.data.decorMotion,'paused');assert.equal(a.data.decorPref,'off');assert.equal(a.data.decorIntro,undefined);assert.equal(a.store.get(key),'1');
- let skipped=0;a.windows.pageswap({viewTransition:{skipTransition:()=>skipped++}});
- const b=page({store:a.store});b.windows.pagereveal({viewTransition:{skipTransition:()=>skipped++}});
- assert.equal(skipped,2);assert.equal(b.data.decorIntro,undefined);assert.equal(b.control.checked,true);
- a.control.checked=false;a.handlers.change();assert.equal(a.data.decorMotion,'playing');assert.equal(a.store.get(key),'0');
- a.windows.pageswap({viewTransition:{skipTransition:()=>skipped++}});assert.equal(skipped,2);
+test('motion runs by default without a site control',()=>{
+ const p=page();
+ assert.equal(p.created,0);
+ assert.equal(p.data.decorMotion,'playing');assert.equal(p.data.decorIntro,'');
+ assert.doesNotMatch(script,/motion-setting|motion-toggle|localStorage|Reduce decorative motion/);
+ let skipped=0;p.events.pageswap({viewTransition:{skipTransition:()=>skipped++}});
+ assert.equal(skipped,0);
 });
-test('reduced motion disables visual effects and follows live preference changes',()=>{
+test('the OS preference disables motion and view transitions without changing layout',()=>{
  const p=page({reduce:true});
- assert.equal(p.label.hidden,true);assert.equal(p.data.decorMotion,undefined);assert.equal(p.data.decorIntro,undefined);
- let skipped=0;p.windows.pagereveal({viewTransition:{skipTransition:()=>skipped++}});assert.equal(skipped,1);
- p.query.matches=false;p.media.change();assert.equal(p.label.hidden,false);assert.equal(p.data.decorMotion,'playing');
- p.query.matches=true;p.media.change();assert.equal(p.data.decorMotion,undefined);assert.equal(p.data.decorPref,undefined);assert.equal(p.label.hidden,true);
+ assert.equal(p.data.decorMotion,undefined);assert.equal(p.data.decorIntro,undefined);
+ let skipped=0;p.events.pagereveal({viewTransition:{skipTransition:()=>skipped++}});assert.equal(skipped,1);
+ p.query.matches=false;p.media.change();assert.equal(p.data.decorMotion,'playing');
+ p.query.matches=true;p.media.change();assert.equal(p.data.decorMotion,undefined);assert.equal(p.data.decorPref,undefined);
+ p.events.pageshow({persisted:true});assert.equal(p.data.decorMotion,undefined);
 });
-test('storage denial degrades to working in-memory control',()=>{
- const p=page({storageError:true});p.control.checked=true;p.handlers.change();assert.equal(p.data.decorMotion,'paused');
- p.control.checked=false;p.handlers.change();assert.equal(p.data.decorMotion,'playing');
-});
-
 test('navigation pill glides between native links and snaps under reduced motion',()=>{
  const handlers={},calls=[];
  const link=(x)=>({matches:()=>true,getBoundingClientRect:()=>({left:x,top:40,width:90,height:44})});

@@ -66,11 +66,17 @@ test('progress and skeleton begin/end with a real request and failure keeps a re
  form.listeners.get('submit')({preventDefault(){}});
  assert.equal(requests.length,1);
  assert.equal(button.textContent,'Loading…');
+ assert.equal(button.disabled,true);
+ assert.equal(attr.get('#finder-shortlist').disabled,true);
  assert.equal(skeleton.hidden,false);
+ form.listeners.get('submit')({preventDefault(){}});
+ attr.get('#finder-shortlist').listeners.get('click')();
+ assert.equal(requests.length,1);
  requests[0].reject(new Error('offline'));
  await new Promise(setImmediate);
  assert.equal(skeleton.hidden,true);
- assert.equal(button.attrs.has('aria-disabled'),false);
+ assert.equal(button.disabled,false);
+ assert.equal(attr.get('#finder-shortlist').disabled,false);
  assert.match(attr.get('[role="status"]').textContent,/unavailable.*Browse all services/);
  form.listeners.get('submit')({preventDefault(){}});
  requests[1].resolve({ok:true,json:async()=>index});

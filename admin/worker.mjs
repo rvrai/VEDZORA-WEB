@@ -1,3 +1,4 @@
+import { isBlogApi, serveBlog } from './blog-api.mjs';
 import { defaults, validateContent } from '../content.mjs';
 import { app } from './ui.mjs';
 const json=(obj,status=200,extra={})=>new Response(JSON.stringify(obj),{status,headers:{'Content-Type':'application/json; charset=utf-8','X-Content-Type-Options':'nosniff','Cache-Control':'no-store',...extra}});
@@ -48,6 +49,7 @@ async function submission(req,env,path){
 }
 async function handle(req,env,ctx){
  const url=new URL(req.url), p=url.pathname, method=req.method;
+ if(isBlogApi(p))return serveBlog(req,env,ctx);
  const isAdmin=p==='/admin'||p.startsWith('/admin/');
  if(isAdmin){
   const by=await adminIdentity(ctx,env);if(!by)return json({error:'Not authorised.'},403);

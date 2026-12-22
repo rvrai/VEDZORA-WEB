@@ -15,7 +15,27 @@ class Page(HTMLParser):
         if t=='label': self.labels.add(a.get('for'))
         if t in ('a','link','script','img'): self.refs.extend(a[k] for k in ('href','src') if k in a)
 pages=sorted(root.rglob('*.html'))
-assert len(pages)==7, pages
+blog_live = (root/'blog/author/index.html').is_file()
+assert len(pages)==(9 if blog_live else 8), pages
+blog = (root/'blog/index.html').read_text()
+assert 'name="robots" content="noindex' in blog
+if blog_live:
+    author = (root/'blog/author/index.html').read_text()
+    assert 'data-community="public"' in blog and 'data-community="author"' in author
+    assert 'class="author-workspace" hidden' in author and 'class="author-upload"' in author
+    assert 'name="robots" content="noindex' in author and author.count('data-format=')==11
+    assert 'Photos are compressed to WebP before uploading' in author
+    assert 'data-blog-auth-form="signup"' in author and 'data-blog-auth-form="login"' in author
+    assert 'Check your inbox' in author and 'data-blog-auth-notice' in author
+    assert 'data-blog-auth-form="verify"' not in author and 'one-time-code' not in author
+    assert 'Continue with Google' not in author
+    assert (root/'blog-auth-ui.mjs').is_file()
+    assert 'blog-ui.mjs' in blog and 'blog-ui.mjs' in author and 'editor.mjs' in author
+else:
+    assert 'No articles published yet' in blog and not (root/'blog-ui.mjs').exists()
+assert all('href="/blog/index.html"' in f.read_text() for f in pages)
+if (root/'sitemap.xml').is_file():
+    assert 'https://vedzora.com/blog/' not in (root/'sitemap.xml').read_text()
 parsed={}
 for f in pages:
     s=f.read_text()
@@ -37,12 +57,14 @@ assert 'prefers-reduced-motion:no-preference' in css and 'prefers-reduced-motion
 assert '<g class="circuit-nodes"' in home and 'class="wrap section home-services"' in home
 assert '<body class="home"' in home and 'id="hero-circuit-network"' in home
 assert '<svg class="hero-art"' in home and home.count('class="trace-signal trace-') >= 3
-assert '<h1 class="hero-title"><span class="hero-word">' in home and 'class="motion-toggle"' in home
+assert '<h1 class="hero-title"><span class="hero-word">' in home
+assert all('class="motion-toggle"' not in f.read_text() and 'Reduce decorative motion' not in f.read_text() for f in pages)
+assert '.motion-setting' not in css and '.motion-toggle' not in css
 assert 'class="word-signal" aria-hidden="true"' in home and home.count('class="nav-pill"') == 2
 assert '@keyframes word-decode-signal' in css and 'transform-origin:top right;animation:menu-open-at-trigger' in css
 assert re.search(r'animation:circuit-depth[^;}]*infinite',css)
 assert 'animation-name:circuit-depth-mobile' in css and css.count('linear infinite') >= 3
-assert 'animation-play-state:paused' in css and '@view-transition{navigation:auto}' in css
+assert '@view-transition{navigation:auto}' in css and 'prefers-reduced-motion:reduce' in css
 assert home.count('class="chapter-transition chapter-') >= 3
 assert home.count('class="chapter-traces"') == home.count('class="chapter-transition chapter-')
 assert all('class="route-circuit"' in f.read_text() for f in pages)
