@@ -14,6 +14,7 @@ if(form){
   event.preventDefault();
   const service=form.elements.service.options[form.elements.service.selectedIndex]?.value||'a project';
   const outline=form.elements.overview.value.trim().slice(0,1000);
+  feedback.setAttribute('data-feedback','neutral');
   feedback.textContent='If your mail app did not open, use the direct email link.';
   window.location.href=emailFor(service,outline);
  });
@@ -44,24 +45,24 @@ if(api){
   const status=remote.querySelector('[role=status]'), button=remote.querySelector('button');
   const kind=remote.dataset.inbound;
   let token='';
-  if(!window.turnstile||!sitekey){status.textContent='Online form unavailable. Use the direct email link.';continue;}
+  if(!window.turnstile||!sitekey){status.setAttribute('data-feedback','caution');status.textContent='Online form unavailable. Use the direct email link.';continue;}
   const widget=window.turnstile.render(remote.querySelector('.turnstile-slot'),{
    sitekey,action:kind,callback:t=>{token=t;button.disabled=false;},
    'expired-callback':()=>{token='';button.disabled=true;},
-   'error-callback':()=>{token='';button.disabled=true;status.textContent='Verification unavailable. You can still email Vedzora.';}
+   'error-callback':()=>{token='';button.disabled=true;status.setAttribute('data-feedback','caution');status.textContent='Verification unavailable. You can still email Vedzora.';}
   });
   remote.addEventListener('submit',async e=>{
    e.preventDefault();
    if(!token)return;
-   button.disabled=true;status.textContent='Sending…';
+   button.disabled=true;status.setAttribute('data-feedback','busy');status.textContent='Sending…';
    try{
     const input=new FormData(remote);
     const res=await fetch(api+'/public/'+(kind==='inquiry'?'inquiries':'comments'),{method:'POST',credentials:'omit',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:input.get('displayName'),email:input.get('email'),message:input.get('message'),token})});
     const data=await res.json();if(!res.ok)throw Error(data.error||'Please use direct email.');
     remote.reset();
-    status.textContent=kind==='inquiry'?'Inquiry received.':(data.status==='approved'?'Comment posted.':'Comment received and awaiting review.');
+    status.setAttribute('data-feedback','success');status.textContent=kind==='inquiry'?'Inquiry received.':(data.status==='approved'?'Comment posted.':'Comment received and awaiting review.');
     if(data.status==='approved')await loadComments();
-   }catch(e){status.textContent=e.message;}finally{token='';window.turnstile.reset(widget);}
+   }catch(e){status.setAttribute('data-feedback','caution');status.textContent=e.message;}finally{token='';window.turnstile.reset(widget);}
   });
  }
 }

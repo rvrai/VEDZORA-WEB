@@ -20,7 +20,7 @@
  motion.addEventListener?.('change',()=>update());
  update(true);
  // One visual indicator moves between real native links; it never intercepts a click.
- for(const nav of document.querySelectorAll?.('.desktop,.mobile nav')??[]){
+ for(const nav of document.querySelectorAll?.('.dock,.mobile nav')??[]){
   const pill=nav.querySelector('.nav-pill');
   if(!pill?.animate)continue;
   const selected=()=>nav.querySelector('a[aria-current]:not(.cta)');
@@ -34,7 +34,7 @@
    let to={...previous,opacity:0};
    if(next){
     const a=next.getBoundingClientRect(),frame=nav.getBoundingClientRect();
-    to={transform:'translate('+Math.round(a.left-frame.left)+'px,'+Math.round(a.top-frame.top)+'px)',width:Math.round(a.width)+'px',height:Math.round(a.height)+'px',opacity:1};
+    to={transform:'translate('+Math.round(a.left-frame.left+(nav.scrollLeft||0))+'px,'+Math.round(a.top-frame.top+(nav.scrollTop||0))+'px)',width:Math.round(a.width)+'px',height:Math.round(a.height)+'px',opacity:1};
    }
    if(!previous&&!next)return;
    animation?.cancel();
@@ -48,7 +48,9 @@
   nav.addEventListener('pointerleave',()=>glide(ordinary(document.activeElement)??selected()));
   nav.addEventListener('focusout',e=>{if(!nav.contains(e.relatedTarget))glide(selected());});
   nav.closest('details')?.addEventListener('toggle',()=>{target=null;previous=null;animation?.cancel();glide(selected());});
-  window.addEventListener('resize',()=>{target=null;previous=null;animation?.cancel();glide(selected());});
+  const sync=()=>{target=null;previous=null;animation?.cancel();glide(selected());};
+  nav.addEventListener('vedzora:navchange',sync);
+  window.addEventListener('resize',sync);
   glide(selected());
  }
 })();
