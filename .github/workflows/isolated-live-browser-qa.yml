@@ -6,7 +6,7 @@ on:
 permissions:
   contents: read
 jobs:
-  live-testing-read-only:
+  live-staging-read-only:
     if: github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'qa/live-responsive-browser'
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -19,7 +19,7 @@ jobs:
           cd "$RUNNER_TEMP/vedzora-browser-qa"
           npm install --no-audit --no-fund --ignore-scripts --save-exact playwright@1.62.1
           google-chrome --version
-      - name: Read-only live browser checks on testing
+      - name: Read-only live browser checks on staging
         shell: bash
         run: |
           set -euo pipefail
@@ -28,7 +28,7 @@ jobs:
           cat > qa.cjs <<'EOF'
           const assert=require('node:assert/strict');
           const {chromium}=require('playwright');
-          const origin='https://testing.vedzora.com';
+          const origin='https://staging.vedzora.com';
           const box=async el=>{let b=await el.boundingBox();assert(b);return b;};
           (async()=>{
             const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',headless:true,args:['--no-sandbox']});
@@ -108,7 +108,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: testing-compact-ui-live-screenshots
+          name: staging-compact-ui-live-screenshots
           path: ${{ runner.temp }}/vedzora-browser-qa/screenshots/
           if-no-files-found: warn
           retention-days: 3
