@@ -96,7 +96,7 @@ function field(d,obj,key,label){
  const l=el('label','',d.type==='boolean'?{class:'check'}:{}),input=document.createElement(d.type==='textarea'?'textarea':'input');
  if(d.type==='boolean'){input.type='checkbox';input.checked=Boolean(value);l.append(input,el('span',title));}
  else{
-  input.type=d.type==='url'?'url':d.type==='email'?'email':'text';input.value=value??'';input.maxLength=d.max??500;input.required=Boolean(d.required);
+  if(d.type!=='textarea')input.type=d.type==='url'?'url':d.type==='email'?'email':'text';input.value=value??'';input.maxLength=d.max??500;input.required=Boolean(d.required);
   l.append(el('span',title+(d.required?'':' (optional)')),input);
  }
  input.addEventListener('input',()=>{obj[key]=d.type==='boolean'?input.checked:input.value;mark();});
