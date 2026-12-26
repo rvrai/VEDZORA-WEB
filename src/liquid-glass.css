@@ -167,9 +167,13 @@ a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,
  [role=status][data-feedback=success]::before{animation:feedback-draw .28s cubic-bezier(.25,.85,.3,1) both}
  #finder-clear-hold[data-holding]::before{animation:hold-progress 1s linear both}
  .finder-results[aria-busy=true] .finder-skeleton{background:linear-gradient(90deg,var(--glass-soft),var(--glass-edge),var(--glass-soft));background-size:220% 100%;animation:glass-skeleton .9s linear infinite}
- html[data-theme-wipe]::view-transition-old(root){animation:none;mix-blend-mode:normal}
- html[data-theme-wipe]::view-transition-new(root){animation:theme-reveal .43s cubic-bezier(.2,.75,.25,1) both;mix-blend-mode:normal}
- html[data-theme-wipe]::view-transition-old(vedzora-circuit-ribbon),html[data-theme-wipe]::view-transition-new(vedzora-circuit-ribbon){animation:none}
+ html[data-theme-wipe] .route-circuit{view-transition-name:none}
+ html[data-theme-wipe]::view-transition-group(root){animation:none}
+ html[data-theme-wipe]::view-transition-image-pair(root){isolation:isolate}
+ html[data-theme-wipe]::view-transition-old(root),html[data-theme-wipe]::view-transition-new(root){animation:none;mix-blend-mode:normal}
+ html[data-theme-wipe]::view-transition-new(root){z-index:1}
+ html[data-theme-wipe]::view-transition-old(root){z-index:0}
+ html[data-theme-wipe]::view-transition{pointer-events:none}
  @media(hover:hover) and (pointer:fine){
   .dock>a:hover .glass-icon{transform:translateY(-2px) scale(1.1);transition:transform .18s cubic-bezier(.2,.8,.3,1.2)}
   .proof,.service:not(.home-services .service){transition:transform .18s ease,border-color .18s ease,box-shadow .19s ease}
@@ -181,7 +185,7 @@ a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,
 @keyframes feedback-draw{from{clip-path:inset(100% 0 0 0)}to{clip-path:inset(0)}}
 @keyframes hold-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes glass-skeleton{from{background-position:100% 0}to{background-position:-120% 0}}
-@keyframes theme-reveal{from{clip-path:circle(0 at 94% 4%)}to{clip-path:circle(150vmax at 94% 4%)}}
+
 @media(prefers-reduced-motion:reduce){
  .glass-tool,.dock>a,.menu-drawer nav>a,.reel-dot>span{animation:none!important;transition:none!important}
  #finder-clear-hold[data-holding]::before{transform:none}
@@ -404,4 +408,21 @@ a:focus-visible,button:focus-visible,summary:focus-visible,select:focus-visible,
 .footer::before{
  content:"";position:absolute;inset:0 0 auto;height:1px;pointer-events:none;
  background:linear-gradient(90deg,transparent,var(--glass-soft) 45%,var(--glass-soft) 55%,transparent);opacity:.55;
+}
+
+/* Scatter particles are created lazily for fine pointer movement only. */
+.cursor-spark{position:fixed;inset:0 auto auto 0;width:4px;height:4px;border-radius:50%;pointer-events:none;user-select:none;z-index:8;opacity:0;background:#00c896}
+.cursor-spark[data-spark-tone=gold]{background:#d4af37;width:3px;height:3px}
+@media (hover:none) and (prefers-reduced-motion:no-preference){
+ .cta:active:not(:disabled),.reel-arrow:active:not(:disabled){transform:scale(.98);transition:transform .12s ease}
+}
+@media(prefers-reduced-motion:reduce), (forced-colors:active), print{.cursor-spark{display:none!important}}
+
+html[data-theme-wipe] .cursor-spark{display:none}
+@media (max-width:760px), (pointer:coarse){
+ /* One mild surface blur maintains glass depth; nested controls use their
+    existing tinted backgrounds, avoiding multiple expensive backdrop passes. */
+ .dock,.menu-drawer nav,.header{backdrop-filter:blur(8px) saturate(1.18)}
+ .glass-tool,.menu-drawer>summary{backdrop-filter:none}
+ .author-page:is([data-author-view=loading],[data-author-view=auth],[data-author-view=unavailable]) .author-entry{backdrop-filter:blur(10px) saturate(1.12)}
 }
