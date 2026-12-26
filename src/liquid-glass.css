@@ -539,3 +539,190 @@ html[data-theme-wipe] .cursor-spark{display:none}
 .cta .magnetic-mark::before{top:0;right:0;width:.44rem;height:.44rem;border-top:1.5px solid currentColor;border-right:1.5px solid currentColor;border-radius:1px}
 .cta .magnetic-mark::after{top:calc(50% - .75px);left:0;width:100%;height:1.5px;background:currentColor;transform:rotate(-45deg);transform-origin:center}
 .home-services .service .textlink::after{content:'';display:block;width:.42rem;height:.42rem;border-top:1.5px solid currentColor;border-right:1.5px solid currentColor;transform:rotate(45deg);margin-inline-start:.5rem}
+
+/* Vedzora depth refinement: quiet edges and real focus/hover feedback, not
+   glossy generic panels. Existing layouts, wording, logo and palette remain. */
+:root{
+ --precision-card:#102e405c;--precision-edge:#77d8b632;--precision-highlight:#d4af378c;
+ --precision-shadow:#010a1252;--precision-top:#87ecd21f;
+}
+:root[data-theme=day]{
+ --precision-card:#ffffffb8;--precision-edge:#227c6b34;--precision-highlight:#86630e9e;
+ --precision-shadow:#153a4818;--precision-top:#d5eee5;
+}
+.home-services .services{border-radius:1.05rem;overflow:hidden;border-color:var(--precision-edge);background:var(--precision-card)}
+.home-services .service{background:linear-gradient(155deg,var(--precision-top),transparent 44%);min-width:0;isolation:isolate}
+.home-services .service+.service{border-color:var(--precision-edge)}
+.home-services .service::after{content:"";position:absolute;top:0;left:1rem;right:1rem;height:1px;background:linear-gradient(90deg,transparent,var(--precision-highlight),transparent);opacity:.28;pointer-events:none}
+.home-services .service:hover,.home-services .service:focus-within{background:linear-gradient(145deg,var(--precision-top),transparent 65%),var(--glass-soft)}
+.home-services .service:hover::after,.home-services .service:focus-within::after{opacity:.82}
+.home-services .service .textlink{gap:.2rem;align-items:center}
+.subpage .services .service,.proof,.contact .inquiry{border-color:var(--precision-edge);background:linear-gradient(150deg,var(--precision-top),transparent 50%),var(--precision-card);box-shadow:inset 0 1px var(--glass-soft),0 9px 26px var(--precision-shadow)}
+.home .steps li{border-top:1px solid var(--precision-edge)}
+.home .steps li::before{display:grid;place-items:center;width:2rem;height:2rem;border-radius:.48rem;border:1px solid var(--precision-edge);box-shadow:inset 0 1px var(--glass-soft);color:var(--editorial-micro);background:var(--precision-card)}
+.cursor-scout{position:fixed;inset:0 auto auto 0;width:14px;height:14px;pointer-events:none;user-select:none;z-index:8;opacity:0;display:block;clip-path:polygon(50% 0,91% 81%,59% 67%,50% 100%,41% 67%,9% 81%);background:linear-gradient(100deg,#d4af37 4%,#b8f5e3 45%,#00c896 57%,#71b8bb 100%)}
+.cursor-scout[data-active=false]{opacity:0}
+@media(prefers-reduced-motion:reduce),(hover:none),(pointer:coarse),(forced-colors:active),print{.cursor-scout{display:none!important}}
+html[data-theme-wipe] .cursor-scout{display:none}
+@media(forced-colors:active){.home-services .services,.subpage .services .service,.proof,.contact .inquiry,.home .steps li::before{border-color:CanvasText}}
+
+/* V3 — portfolio-inspired restrained, tactile material. The circuit stage is
+   the benchmark: identical panel/edge lighting across content cards and shell,
+   with Vedzora's original saturated brand marks intact. */
+:root{
+ --quiet-panel:#12263a;--quiet-top:#1d3043;--quiet-edge:#35465a;--quiet-grid:#a9c0d719;
+ --quiet-shadow:#030c194f;--quiet-light:#ffffff09;--quiet-active:#26394b;--quiet-tint:#00c8960a;
+ --glass-solid:#12263a;--glass-surface:#12263af0;--glass-border:#35465a;
+ --glass-edge:#ffffff0e;--glass-soft:#a3b6ca1b;--glass-active:#26394b;--glass-muted:#bdc9d6;
+ --editorial-edge:var(--quiet-edge);--editorial-panel:var(--quiet-panel);--editorial-light:var(--quiet-top);
+ --precision-card:var(--quiet-panel);--precision-edge:var(--quiet-edge);--precision-top:var(--quiet-light);
+ --precision-highlight:#d4af3755;--precision-shadow:var(--quiet-shadow);
+ --chapter-glow-emerald:#00c8960b;--chapter-glow-gold:#d4af3709;--chapter-glow-teal:#319d930b;
+ --feature-glow:#98a9b814;--feature-wash:#9dabb608;
+}
+:root[data-theme=day]{
+ --bg:#e8eeef;--solid:#eaf0f0;--quiet-panel:#eef2f3;--quiet-top:#f9fbfb;
+ --quiet-edge:#c0cdd1;--quiet-grid:#50677516;--quiet-shadow:#45606c22;--quiet-light:#ffffffbb;
+ --quiet-active:#dbe3e5;--quiet-tint:#007d5c08;
+ --glass-solid:var(--quiet-panel);--glass-surface:#eef2f3f0;--glass-border:var(--quiet-edge);
+ --glass-edge:#ffffff9c;--glass-soft:#6179861c;--glass-active:var(--quiet-active);--glass-muted:#435966;
+ --editorial-edge:var(--quiet-edge);--editorial-panel:var(--quiet-panel);--editorial-light:var(--quiet-top);
+ --precision-card:var(--quiet-panel);--precision-edge:var(--quiet-edge);--precision-top:var(--quiet-light);
+ --precision-highlight:#805b084a;--precision-shadow:var(--quiet-shadow);
+ --chapter-glow-emerald:#007d5c0a;--chapter-glow-gold:#805b0809;--chapter-glow-teal:#50677509;
+ --feature-glow:#657e8b10;--feature-wash:#657e8b08;
+}
+.home .hero,:root[data-theme=day] .home .hero{
+ background:radial-gradient(ellipse at 86% 25%,var(--quiet-tint),transparent 62%),var(--bg);
+}
+.home .hero::before{opacity:.23}
+.home .hero::after{opacity:.20}
+.home .hero .stage,.home-services .service,.home .steps li,.subpage .services .service,.proof,.band,.past,.inquiry,.community-card,.blog-voting,.blog-discussion,.blog-comment,.author-upload,.service-finder,
+:root[data-theme=day] :is(.service,.inquiry,.band,.past),:root[data-theme=day] .home-services .service{
+ background:linear-gradient(145deg,var(--quiet-top),var(--quiet-panel) 64%);
+ border:1px solid var(--quiet-edge);border-radius:1rem;
+ box-shadow:inset 0 1px var(--quiet-light),0 8px 20px var(--quiet-shadow);
+ backdrop-filter:none;
+}
+.home-services .services,:root[data-theme=day] .home-services .services{
+ gap:clamp(.7rem,1.3vw,1rem);border:0;background:transparent;box-shadow:none;overflow:visible;
+}
+.home-services .service+.service{border:1px solid var(--quiet-edge)}
+.home-services .service:last-child{border-radius:1rem}
+.home-services .service:hover,.home-services .service:focus-within{background:linear-gradient(145deg,var(--quiet-top),var(--quiet-active) 100%)}
+.home-services .service::after{opacity:.15}
+.home .steps li{padding:clamp(1rem,2vw,1.5rem)}
+.home .steps li::before{margin-bottom:1rem;background:var(--quiet-panel);box-shadow:inset 0 1px var(--quiet-light)}
+.circuit-viewport{background-image:linear-gradient(var(--quiet-grid) 1px,transparent 1px),linear-gradient(90deg,var(--quiet-grid) 1px,transparent 1px)}
+.home .hero .stage::before{opacity:.30}
+.home-services::before,.chapter-transition+section#approach::before,:root[data-theme=day] .chapter-transition+section#approach::before{
+ background:radial-gradient(ellipse at 64% 38%,var(--quiet-tint),transparent 75%);
+}
+.home .chapter-transition svg{opacity:.53}
+.home .header .nav,.subpage .header .nav,.menu-drawer nav,.dock{
+ background:var(--quiet-panel);border:1px solid var(--quiet-edge);
+ box-shadow:inset 0 1px var(--quiet-light),0 7px 18px var(--quiet-shadow);backdrop-filter:none;
+}
+.home .header .nav,.subpage .header .nav{border-radius:1.5rem;padding:.35rem .55rem}
+.glass-tool,.menu-drawer>summary{border-radius:.8rem;background:var(--quiet-panel);box-shadow:inset 0 1px var(--quiet-light)}
+.menu-drawer nav{border-radius:1.2rem;gap:.22rem}
+.menu-drawer nav>a:not(.cta),.dock>a{border:1px solid transparent;box-shadow:none}
+.menu-drawer nav>a[aria-current]:not(.cta),.dock>a[aria-current]{background:var(--quiet-active);border-color:var(--quiet-edge);box-shadow:inset 0 1px var(--quiet-light)}
+.dock{border-radius:1.35rem}
+.dock>a .glass-icon{width:1.25rem;height:1.25rem}
+.cursor-scout{background:linear-gradient(105deg,#b6c7d2 15%,#789a9e 52%,#a89973 95%)}
+.cursor-spark{background:#a3bdaa}.cursor-spark[data-spark-tone=gold]{background:#b1a07a}
+@media(forced-colors:active){.home .hero .stage,.home-services .service,.home .steps li,.subpage .services .service,.proof,.band,.past,.inquiry,.header .nav,.menu-drawer nav,.dock{border-color:CanvasText}}
+
+/* V4: DARK THEME ONLY. Direct material reference from the approved
+   personal portfolio's TactileTheme.css. The V3 day rules are untouched. */
+:root:not([data-theme=day]){
+ --bg:#22262e;--solid:#242932;--ink:#f5f7f8;--sub:#bcc3ca;--line:#42474e;
+ --quiet-panel:#242932;--quiet-top:#292e37;--quiet-edge:#42474e;--quiet-grid:#c6d5e114;
+ --quiet-shadow:#05060870;--quiet-light:#ffffff16;--quiet-active:#343a43;--quiet-tint:#c6d5e108;
+ --glass-solid:#242932;--glass-surface:#242932f0;--glass-border:#42474e;--glass-edge:#ffffff19;
+ --glass-soft:#c6d5e119;--glass-active:#343a43;--glass-muted:#bcc3ca;--glass-text:#f5f7f8;
+ --glass-input:#22262c;--glass-focus:#b7d7ca;--glass-shadow:#05060855;--glass-cast:#05060888;
+ --editorial-micro:#c6ced6;--precision-highlight:#c6d5e133;
+ --chapter-glow-emerald:#a3b9b608;--chapter-glow-gold:#bfb49408;--chapter-glow-teal:#a3b9b608;
+ --feature-glow:#c6d5e108;--feature-wash:#c6d5e105;
+ --auth-panel:#292e37;--auth-input:#22262c;--auth-ambient:#303741;--auth-glow:#b7d7ca15;
+}
+:root:not([data-theme=day]) .home .hero::before{opacity:.12;background-image:linear-gradient(#c6d5e111 1px,transparent 1px),linear-gradient(90deg,#c6d5e111 1px,transparent 1px)}
+:root:not([data-theme=day]) .home .hero::after{opacity:.06}
+:root:not([data-theme=day]) .home .hero .stage::before{opacity:.10}
+:root:not([data-theme=day]) .home .chapter-transition svg{opacity:.37}
+:root:not([data-theme=day]) :is(.eyebrow,.tag,.stack,.steps li::before){color:#c6ced6}
+:root:not([data-theme=day]) :is(.textlink,.footer .foot>a:last-child){color:#bdd7cd}
+:root:not([data-theme=day]) :is(.textlink,.footer .foot>a:last-child):hover{color:#f5f7f8}
+:root:not([data-theme=day]) .cta:not(:disabled){background:#c9d8d3;color:#222b2a;border-color:#d8e3de;box-shadow:inset 0 1px #ffffff55,0 5px 12px #05060844}
+:root:not([data-theme=day]) .cta:not(:disabled):hover{background:#e1e9e5;color:#222b2a}
+:root:not([data-theme=day]) :is(select,textarea,.remote input,.community :is(input,textarea,select)){background:var(--glass-input);color:var(--ink);border-color:#66717d}
+:root:not([data-theme=day]) :is(.blog-button,.blog-auth-notice,.draft-preview,.blog-post-body pre,.draft-preview pre){background:var(--glass-input);border-color:var(--glass-border);color:var(--glass-text)}
+:root:not([data-theme=day]) .blog-button:is(:hover,[aria-pressed=true]){background:var(--quiet-active);border-color:var(--glass-focus)}
+:root:not([data-theme=day]) .cursor-scout{background:linear-gradient(105deg,#c6d5e1 15%,#9ca7b2 55%,#b7b3a4 95%)}
+:root:not([data-theme=day]) .cursor-spark{background:#9baab8}
+:root:not([data-theme=day]) .cursor-spark[data-spark-tone=gold]{background:#b2aba0}
+
+/* V4 CONTROLS: directly port the portfolio's tactile shadow stack, 30px
+   navigation shell, 12px tile, raised/pressed state and tiny active dot.
+   Adapt only the accent (Vedzora emerald rather than coral), keep the
+   44px minimum touch target and existing route structure. */
+:root:not([data-theme=day]){
+ --portfolio-tactile-panel:#242932;--portfolio-tactile-tile:#272c33;--portfolio-tactile-edge:#3b4149;
+ --portfolio-tactile-shadow:9px 13px 25px #050608bb,-6px -6px 19px #2c303353,inset 1px 1px 1px #ffffff1c,inset -1px -1px 1px #0000006b;
+ --portfolio-tactile-small:4px 6px 10px #050608aa,-3px -3px 7px #31353a66,inset 1px 1px 1px #ffffff21;
+ --portfolio-tactile-press:inset 3px 4px 6px #050608b0,inset -2px -2px 5px #34383d80;
+ --portfolio-tactile-accent:#b7d7ca;--portfolio-tactile-dot:#00c896;
+}
+:root[data-theme=day]{
+ /* Preserve V3 white canvas/palette; use portfolio's actual light shadow geometry. */
+ --portfolio-tactile-panel:#eef2f3;--portfolio-tactile-tile:#eef2f3;--portfolio-tactile-edge:#e6ecec;
+ --portfolio-tactile-shadow:10px 14px 24px #8b8e914f,-7px -7px 19px #ffffffd9,inset 1px 1px 2px #ffffffed,inset -1px -1px 1px #b2b5b81c;
+ --portfolio-tactile-small:4px 6px 10px #999da34b,-3px -3px 8px #ffffffde,inset 1px 1px 1px #ffffffdb;
+ --portfolio-tactile-press:inset 3px 4px 7px #a0a4a83d,inset -2px -2px 6px #ffffffd9;
+ --portfolio-tactile-accent:#345e51;--portfolio-tactile-dot:#007d5c;
+}
+:root:not([data-theme=day]) :is(.home .hero .stage,.home-services .service,.home .steps li,.subpage .services .service,.proof,.band,.past,.inquiry,.community-card,.blog-voting,.blog-discussion,.blog-comment,.author-upload,.service-finder){
+ background:var(--portfolio-tactile-panel);border-color:var(--portfolio-tactile-edge);box-shadow:var(--portfolio-tactile-shadow)
+}
+.home .header .nav,.subpage .header .nav,.dock{
+ border-radius:30px;background:var(--portfolio-tactile-panel);border-color:var(--portfolio-tactile-edge);box-shadow:var(--portfolio-tactile-shadow)
+}
+.home .header .nav,.subpage .header .nav{padding:9px 13px;gap:12px}
+.menu-drawer nav{background:var(--portfolio-tactile-panel);border:1px solid var(--portfolio-tactile-edge);box-shadow:var(--portfolio-tactile-shadow);padding:13px;gap:10px;border-radius:22px;width:min(430px,calc(100vw - 1.4rem))}
+:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a:not(.cta),.dock>a){
+ border:1px solid var(--portfolio-tactile-edge);border-radius:12px;background:var(--portfolio-tactile-tile);
+ box-shadow:var(--portfolio-tactile-small);color:var(--glass-text);font-size:11px;font-weight:600;letter-spacing:.05em;
+ text-transform:uppercase;transition:color .18s ease,box-shadow .18s ease,transform .18s ease;min-height:44px
+}
+.glass-tool,.menu-drawer>summary{padding:8px 11px;gap:6px}
+:is(.glass-tool,.menu-drawer nav>a,.dock>a) .glass-icon{width:17px;height:17px;stroke-width:1.75}
+.menu-drawer>summary svg{width:17px;height:17px;stroke-width:1.75}
+.dock{gap:8px;padding:9px 13px;overflow:visible}
+.dock>a{min-width:44px;min-height:46px;gap:4px;padding:5px 3px}
+.menu-drawer nav>a:not(.cta){padding:8px 11px;gap:6px}
+:is(.menu-drawer nav>a:not(.cta),.dock>a)[aria-current],.theme-switch[aria-pressed=true],.menu-drawer[open]>summary{
+ background:var(--portfolio-tactile-tile);box-shadow:var(--portfolio-tactile-press);color:var(--portfolio-tactile-accent);border-color:var(--portfolio-tactile-edge)
+}
+:is(.menu-drawer nav>a:not(.cta),.dock>a)[aria-current]::after{content:"";height:5px;width:5px;border-radius:50%;background:var(--portfolio-tactile-dot);flex:none}
+:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a):focus-visible{outline:2px solid var(--portfolio-tactile-accent);outline-offset:3px}
+@media(hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ :is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a):hover{color:var(--portfolio-tactile-accent);transform:translateY(-1px)}
+ :is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a):hover svg{color:var(--portfolio-tactile-accent)}
+}
+:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a):active{transform:translateY(1px);box-shadow:var(--portfolio-tactile-press)}
+:root:not([data-theme=day]) .cta:not(:disabled),:root[data-theme=day] .cta:not(:disabled){
+ border-radius:12px;box-shadow:0 3px 7px #0003,inset 0 1px 0 #ffffff44;
+ transition:color .18s ease,box-shadow .18s ease,transform .18s ease,background-color .18s ease
+}
+.cta:not(:disabled):active{transform:translateY(1px);box-shadow:var(--portfolio-tactile-press)}
+@media(max-width:650px){
+ .home .header .nav,.subpage .header .nav{padding:7px;gap:6px}
+ .glass-tool,.menu-drawer>summary{padding:7px}
+ .dock{padding:7px;gap:4px}
+ .dock>a{font-size:clamp(.54rem,2vw,.69rem);letter-spacing:0}
+}
+@media(max-width:360px){.dock{padding:5px;gap:2px}}
+@media(prefers-reduced-motion:reduce){:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a,.cta){transition:none!important;transform:none!important}}
+@media(forced-colors:active){:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a,.cta){border-color:ButtonText;box-shadow:none}}

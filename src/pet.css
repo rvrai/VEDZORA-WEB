@@ -56,3 +56,28 @@
  .auth-form[aria-busy=true] .auth-real-progress::before{width:100%;opacity:.55}
 }
 @media print{.pet-anchor,.auth-pet-slot,.auth-real-progress{display:none!important}}
+
+/* Chirpy v2: one compact, separately toggled companion. Fixed position
+   changes only on a scroll-stop, in a safe card-edge or corner landing. */
+.pet-anchor{width:46px;height:49px}
+.pet-anchor[data-landed]{inset:0 auto auto 0;transform:translate3d(var(--pet-x,0px),var(--pet-y,0px),0)}
+.pet-anchor[data-travel-hidden],.pet-anchor[data-disabled],.vedzora-pet[data-disabled]{visibility:hidden!important}
+.companion-toggle{font:inherit;font-size:.75rem;font-weight:650;color:var(--glass-muted,var(--sub));border:1px solid var(--editorial-edge,var(--line));background:transparent;border-radius:.55rem;min-height:44px;padding:0 .7rem;cursor:pointer}
+.companion-toggle:hover,.companion-toggle:focus-visible{color:var(--glass-focus);border-color:var(--glass-focus)}
+.pet-scroll-rope{visibility:hidden}
+.vedzora-pet[data-scroll-direction=up] .pet-scroll-rope{visibility:visible}
+.pet-head,.pet-eyes{transform-box:fill-box;transform-origin:center}
+@media(max-width:760px){.pet-anchor{width:36px;height:39px}}
+@media(prefers-reduced-motion:no-preference){
+ .vedzora-pet[data-scroll-direction] .pet-arm-right{animation:chirpy-wave .22s ease-in-out 2 alternate}
+ .vedzora-pet[data-scroll-direction] .pet-arm-left{animation:chirpy-wave .22s ease-in-out 2 alternate-reverse}
+ .vedzora-pet[data-scroll-direction] .pet-foot-left{animation:pixel-step-left .19s ease-in-out 2 alternate}
+ .vedzora-pet[data-scroll-direction] .pet-foot-right{animation:pixel-step-right .19s ease-in-out 2 alternate}
+ .vedzora-pet[data-pet-pose=land] .pet-eyes{animation:chirpy-blink .42s ease-in-out 1}
+ .vedzora-pet[data-pet-pose=land] .pet-head{animation:chirpy-nod .45s ease-in-out 1}
+}
+@keyframes chirpy-wave{from{transform:rotate(-13deg)}to{transform:rotate(20deg)}}
+@keyframes chirpy-blink{0%,100%{transform:scaleY(1)}48%,56%{transform:scaleY(.12)}}
+@keyframes chirpy-nod{0%,100%{transform:none}55%{transform:rotate(-4deg)}}
+@media(prefers-reduced-motion:reduce),(forced-colors:active){.pet-anchor[data-landed]{inset:auto max(.75rem,env(safe-area-inset-right,0px)) max(.7rem,env(safe-area-inset-bottom,0px)) auto;transform:none}.pet-scroll-rope{visibility:hidden!important}}
+@media print{.companion-toggle{display:none!important}}

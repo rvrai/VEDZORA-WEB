@@ -69,6 +69,8 @@ for f in pages:
     assert 'src="/theme-init.js"' in s and 'src="/design-shell.mjs"' in s and 'href="/liquid-glass.css"' in s,f
     assert s.count('data-pet-anchor aria-hidden="true"')==1 and s.count('data-pet aria-hidden="true"')==1,f
     assert 'href="/pet.css"' in s and 'src="/pet.mjs"' in s and 'class="pet-sprite"' in s,f
+    assert s.count('data-companion-toggle aria-label="Show companion"')==1,f
+    assert s.count('id="ved-pet-shell"')==1 and s.count('class="pet-eyes"')==1,f
     for k in ('name="description"','name="viewport"','Content-Security-Policy'):
         assert k in s,(f,k)
 for f,p in parsed.items():

@@ -55,8 +55,8 @@
    if(!mouse(e))return;
    if(lastPointer){
     const dt=Math.max(12,e.timeStamp-lastPointer.t);
-    tilt.tx=clamp((lastPointer.y-e.clientY)/dt*2.4,4);
-    tilt.ty=clamp((e.clientX-lastPointer.x)/dt*2.4,5);
+    tilt.tx=clamp((lastPointer.y-e.clientY)/dt*1.4,2);
+    tilt.ty=clamp((e.clientX-lastPointer.x)/dt*1.4,3);
     schedule();
    }
    lastPointer={x:e.clientX,y:e.clientY,t:e.timeStamp};

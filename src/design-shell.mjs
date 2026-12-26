@@ -186,8 +186,38 @@ export function initCursorTrail(document,browser){
  fine.addEventListener?.('change',clear);reduced.addEventListener?.('change',clear);
  browser.addEventListener?.('pagehide',clear);
 }
+// One fine-pointer scout. No artificial cursor replacement, canvas, idle RAF
+// or global pointer tracking persistence. Animations are sampled and finite.
+export function initPointerScout(document,browser){
+ if(!browser.matchMedia||!document.createElement||!document.body||!document.addEventListener)return;
+ const fine=browser.matchMedia('(hover: hover) and (pointer: fine)'),reduced=browser.matchMedia('(prefers-reduced-motion: reduce)');
+ let ship=null,animation=null,timer=0,last=null;
+ const enabled=()=>fine.matches&&!reduced.matches&&!document.hidden&&!('themeWipe' in document.documentElement.dataset);
+ const clear=()=>{if(timer)browser.clearTimeout(timer);timer=0;animation?.cancel();animation=null;last=null;if(ship)ship.dataset.active='false';};
+ const pointer=e=>{
+  if(!enabled()||e.pointerType!=='mouse'||e.target?.closest?.('input,textarea,select,[contenteditable],dialog,.community-auth,.dock,.header,a,button')){clear();return;}
+  const x=e.clientX,y=e.clientY,t=e.timeStamp;
+  if(![x,y,t].every(Number.isFinite))return;
+  if(!last){last={x,y,t};return;}
+  const dx=x-last.x,dy=y-last.y,dist=Math.hypot(dx,dy);
+  if(t-last.t<34||dist<12)return;
+  if(!ship){const node=document.createElement('span');node.className='cursor-scout';node.setAttribute('aria-hidden','true');if(typeof node.animate!=='function')return;document.body.append(node);ship=node;}
+  const angle=Math.atan2(dy,dx)*180/Math.PI+90,lag=Math.min(32,Math.max(15,dist*.45));
+  const px=x-dx/dist*lag-7,py=y-dy/dist*lag-7;
+  const pose=(a,b)=>'translate3d('+a.toFixed(1)+'px,'+b.toFixed(1)+'px,0) rotate('+angle.toFixed(1)+'deg)';
+  animation?.cancel();ship.dataset.active='true';
+  animation=ship.animate([{transform:pose(last.x-7,last.y-7),opacity:0},{transform:pose(px,py),opacity:.78,offset:.45},{transform:pose(px,py),opacity:0}],{duration:330,easing:'ease-out'});
+  if(timer)browser.clearTimeout(timer);timer=browser.setTimeout(clear,380);last={x,y,t};
+ };
+ document.addEventListener('pointermove',pointer,{passive:true});
+ document.addEventListener('pointerout',e=>{if(!e.relatedTarget)clear()},{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear()});
+ fine.addEventListener?.('change',clear);reduced.addEventListener?.('change',clear);
+ browser.addEventListener?.('pagehide',clear);
+}
+
 export function initDesign(document,browser){
- initTheme(document,browser);initNavigation(document,browser);initCursorTrail(document,browser);
+ initTheme(document,browser);initNavigation(document,browser);initCursorTrail(document,browser);initPointerScout(document,browser);
  for(const reel of document.querySelectorAll('[data-reel]'))initReel(reel,browser);
 }
 if(typeof document!=='undefined'&&typeof window!=='undefined')initDesign(document,window);

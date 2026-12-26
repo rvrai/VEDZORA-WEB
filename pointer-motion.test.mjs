@@ -31,7 +31,7 @@ test('velocity tilts only the decoration, stays bounded, and settles on its own'
  const f=fixture();f.move(f.circuit,10,10,12);f.move(f.circuit,300,160,28);f.run(2);
  assert.match(f.circuit.style.transform,/^perspective\(/);
  const angles=[...f.circuit.style.transform.matchAll(/rotate[XY]\((-?[\d.]+)deg\)/g)].map(m=>Number(m[1]));
- assert.ok(angles[0]<0&&angles[0]>=-4&&angles[1]>0&&angles[1]<=5);
+ assert.ok(angles[0]<0&&angles[0]>=-2&&angles[1]>0&&angles[1]<=3);
  f.run(120);assert.equal(f.circuit.style.transform,'');assert.equal(f.frames.size,0);
 });
 test('pause clears in-flight effects and reduced motion, coarse pointers and touch stay static',()=>{
