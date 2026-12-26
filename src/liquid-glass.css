@@ -737,3 +737,33 @@ html[data-theme-wipe] .cursor-scout{display:none}
 @media(max-width:650px){
  :root .dock>a .nav-label{font-size:clamp(8px,2.15vw,11px);letter-spacing:0;text-transform:none;white-space:nowrap}
 }
+
+/* Adaptive header: original menu and dock remain the no-JS/mobile fallback.
+   Desktop tiles are measured against actual remaining header width. */
+.header-inline-nav{display:none}
+@media(min-width:651px){
+ .header-inline-nav{display:flex;align-items:center;justify-content:center;flex:1 1 0%;min-width:0;column-gap:8px}
+ .header-inline-nav>a{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none;min-width:44px;min-height:44px;
+  padding:8px 11px;border:1px solid var(--portfolio-tactile-edge);border-radius:12px;background:var(--portfolio-tactile-tile);
+  box-shadow:var(--portfolio-tactile-small);color:var(--glass-text);font-size:11px;font-weight:600;
+  text-decoration:none;text-transform:uppercase;letter-spacing:.05em;white-space:nowrap;
+  transition:color .18s ease,box-shadow .18s ease,transform .18s ease
+ }
+ .header-inline-nav>a .glass-icon{width:17px;height:17px;stroke-width:1.75}
+ .header-inline-nav>a[aria-current]{color:var(--portfolio-tactile-accent);box-shadow:var(--portfolio-tactile-press)}
+ .header-inline-nav>a[aria-current]::after{content:"";height:5px;width:5px;border-radius:50%;background:var(--portfolio-tactile-dot);flex:none}
+ .header-inline-nav>a:focus-visible{outline:2px solid var(--portfolio-tactile-accent);outline-offset:3px}
+ .header-inline-nav>a:active{transform:translateY(1px);box-shadow:var(--portfolio-tactile-press)}
+}
+@media(min-width:651px) and (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+ .header-inline-nav>a:hover{color:var(--portfolio-tactile-accent);transform:translateY(-1px)}
+}
+@media(prefers-reduced-motion:reduce){.header-inline-nav>a{transition:none!important;transform:none!important}}
+@media(forced-colors:active){.header-inline-nav>a{border-color:ButtonText;box-shadow:none}}
+
+/* Concentric dock outer edge: tile's 12px outer radius + shell inset + 1px
+   border, independently on x/y because desktop padding is 13px/9px. */
+.dock{border-radius:26px / 22px}
+@media(max-width:650px){.dock{border-radius:20px}}
+@media(max-width:360px){.dock{border-radius:18px}}

@@ -87,3 +87,19 @@ test('V4 tactile control ports portfolio shadow geometry, radius and accessible 
  assert.match(css,/outline:2px solid/);assert.match(css,/min-height:44px/);
  assert.match(css,/prefers-reduced-motion:reduce/);
 });
+
+test('adaptive header fits the maximum number of real measured widths, stable route order',()=>{
+ const fit=shell.fitHeaderRoutes;
+ assert.deepEqual(fit([70,80,90],8,256),[0,1,2]);
+ assert.deepEqual(fit([70,80,90],8,158),[0,1]);
+ assert.deepEqual(fit([120,44,44,44],8,148),[1,2,3]);
+ assert.deepEqual(fit([44,44,44],8,95),[0]);
+ assert.deepEqual(fit([44,44],8,20),[]);
+});
+
+test('dock parent radius tracks the unchanged 12px tiles plus border and actual insets',()=>{
+ const css=readFileSync(new URL('./src/liquid-glass.css',import.meta.url),'utf8');
+ assert.match(css,/\.dock\{border-radius:26px \/ 22px\}/);
+ assert.match(css,/@media\(max-width:650px\)\{\.dock\{border-radius:20px\}\}/);
+ assert.match(css,/@media\(max-width:360px\)\{\.dock\{border-radius:18px\}\}/);
+});

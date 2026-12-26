@@ -68,10 +68,82 @@ export function initTheme(document,browser){
 export function currentHomeRoute(hash, route='/'){
  return route==='/'&&hash==='#approach'?'approach':'home';
 }
+// Maximize the number of fitting links, then prefer original route order.
+// The header has at most six routes; this finite subset search never touches DOM.
+export function fitHeaderRoutes(widths,gap,capacity){
+ const n=widths.length,values=widths.map(w=>Math.max(0,Number(w)||0));
+ let best=[];
+ const walk=(index,picked,used)=>{
+  if(index===n){if(picked.length>best.length)best=picked.slice();return;}
+  const cost=values[index]+(picked.length?gap:0);
+  if(used+cost<=capacity+.25){picked.push(index);walk(index+1,picked,used+cost);picked.pop();}
+  walk(index+1,picked,used);
+ };
+ walk(0,[],0);return best;
+}
+// Progressive enhancement: existing menu contains every route until a real
+// desktop measurement fits tiles. Mobile and no-JS retain the original menu.
+export function initAdaptiveHeader(document,browser){
+ const header=document.querySelector('.header .nav'),tools=header?.querySelector('.header-tools');
+ const menu=tools?.querySelector('.menu-drawer'),menuNav=menu?.querySelector('nav');
+ const mobile=browser.matchMedia?.('(max-width:650px)');
+ if(!header||!tools||!menu||!menuNav||!mobile||!document.createElement)return;
+ const overflow=[...menuNav.querySelectorAll('[data-nav-id]')];
+ const dock=new Map([...document.querySelectorAll('.dock [data-nav-id]')].map(link=>[link.dataset.navId,link]));
+ if(!overflow.length)return;
+ const inline=document.createElement('nav');inline.className='header-inline-nav';inline.setAttribute('aria-label','Header navigation');inline.hidden=true;
+ const links=overflow.map(link=>{
+  const copy=(dock.get(link.dataset.navId)||link).cloneNode(true);
+  copy.hidden=true;inline.append(copy);return copy;
+ });
+ header.insertBefore(inline,tools);
+ let frame=0;
+ const refresh=()=>{
+  frame=0;
+  const focused=document.activeElement;
+  const focusIndex=links.indexOf(focused),overflowFocus=overflow.indexOf(focused);
+  const focusSummary=focused===menu.querySelector('summary');
+  if(mobile.matches){
+   inline.hidden=true;links.forEach(link=>{link.hidden=true});overflow.forEach(link=>{link.hidden=false});menu.hidden=false;
+   header.dataset.headerFit='mobile';
+   menuNav.dispatchEvent(new browser.Event('vedzora:navchange'));
+   if(focusIndex>=0)menu.querySelector('summary')?.focus({preventScroll:true});
+   return;
+  }
+  inline.hidden=false;menu.hidden=false;links.forEach(link=>{link.hidden=false});
+  const gap=parseFloat(browser.getComputedStyle(inline).columnGap)||0;
+  const toolsGap=parseFloat(browser.getComputedStyle(tools).columnGap)||0;
+  const available=inline.getBoundingClientRect().width;
+  const menuWidth=menu.getBoundingClientRect().width+toolsGap;
+  const widths=links.map(link=>link.getBoundingClientRect().width);
+  const all=widths.reduce((a,b)=>a+b,0)+gap*Math.max(0,widths.length-1);
+  const fit=all<=available+menuWidth+.25?links.map((_,i)=>i):fitHeaderRoutes(widths,gap,available);
+  const visible=new Set(fit);
+  links.forEach((link,i)=>{link.hidden=!visible.has(i);overflow[i].hidden=visible.has(i)});
+  inline.hidden=fit.length===0;
+  if(fit.length===links.length){menu.open=false;menu.hidden=true;}
+  header.dataset.headerFit=fit.length===links.length?'full':fit.length?'partial':'overflow';
+  menuNav.dispatchEvent(new browser.Event('vedzora:navchange'));
+  if(focusIndex>=0&&!visible.has(focusIndex))menu.querySelector('summary')?.focus({preventScroll:true});
+  else if(overflowFocus>=0&&visible.has(overflowFocus))links[overflowFocus].focus({preventScroll:true});
+  else if(focusSummary&&menu.hidden)tools.querySelector('#theme-switch')?.focus({preventScroll:true});
+ };
+ const schedule=()=>{if(!frame)frame=browser.requestAnimationFrame(refresh);};
+ refresh();
+ browser.addEventListener('resize',schedule,{passive:true});
+ mobile.addEventListener?.('change',schedule);
+ tools.querySelector('#theme-switch')?.addEventListener('click',schedule);
+ browser.addEventListener('storage',schedule);
+ browser.addEventListener('hashchange',schedule);
+ if(browser.ResizeObserver){const observer=new browser.ResizeObserver(schedule);observer.observe(header);}
+ document.fonts?.ready?.then(schedule);
+ // Active theme label can change width after the view-transition callback.
+ if(browser.MutationObserver){const observer=new browser.MutationObserver(schedule);const label=tools.querySelector('[data-theme-label]');if(label)observer.observe(label,{childList:true,characterData:true,subtree:true});}
+}
 export function initNavigation(document,browser){
  const route=document.body.dataset.route;
  const menu=document.querySelector('.menu-drawer');
- const navs=[...document.querySelectorAll('.dock,.menu-drawer nav')];
+ const navs=[...document.querySelectorAll('.dock,.menu-drawer nav,.header-inline-nav')];
  const onHome=route==='/';
  const sync=()=>{
   if(!onHome)return;
@@ -217,7 +289,7 @@ export function initPointerScout(document,browser){
 }
 
 export function initDesign(document,browser){
- initTheme(document,browser);initNavigation(document,browser);initCursorTrail(document,browser);initPointerScout(document,browser);
+ initTheme(document,browser);initAdaptiveHeader(document,browser);initNavigation(document,browser);initCursorTrail(document,browser);initPointerScout(document,browser);
  for(const reel of document.querySelectorAll('[data-reel]'))initReel(reel,browser);
 }
 if(typeof document!=='undefined'&&typeof window!=='undefined')initDesign(document,window);

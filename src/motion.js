@@ -48,8 +48,8 @@
  for(const nav of document.querySelectorAll?.('.dock,.mobile nav')??[]){
   const pill=nav.querySelector('.nav-pill');
   if(!pill?.animate)continue;
-  const selected=()=>nav.querySelector('a[aria-current]:not(.cta)');
-  const ordinary=link=>link?.matches?.('a:not(.cta)')&&nav.contains(link)?link:null;
+  const selected=()=>nav.querySelector('a[aria-current]:not(.cta):not([hidden])');
+  const ordinary=link=>link?.matches?.('a:not(.cta):not([hidden])')&&nav.contains(link)?link:null;
   let animation,previous=null,target=null;
   const glide=next=>{
    next=ordinary(next);
