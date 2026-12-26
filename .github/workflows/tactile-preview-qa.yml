@@ -6,7 +6,7 @@ permissions:
   contents: read
 jobs:
   synthetic:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
       - name: Checkout exact review commit without credentials
