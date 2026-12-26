@@ -16,11 +16,13 @@ try{
    await page.goto(base+'/index.html');await page.locator('#theme-switch').waitFor();
    const map=await page.evaluate(()=>{
     const shell=getComputedStyle(document.documentElement), nav=getComputedStyle(document.querySelector('.header .nav')), tile=getComputedStyle(document.querySelector('.dock>a')), body=getComputedStyle(document.body), card=getComputedStyle(document.querySelector('.home .hero .stage'));
-    return {bg:body.backgroundColor,edge:nav.borderRadius,button:tile.borderRadius,minHeight:tile.minHeight,navShadow:nav.boxShadow,cardBg:card.backgroundColor,shadow:card.boxShadow,day:document.documentElement.dataset.theme==='day',overflow:document.documentElement.scrollWidth>innerWidth+1,tileHeight:document.querySelector('.dock>a').getBoundingClientRect().height,press:shell.getPropertyValue('--portfolio-tactile-press').trim()};
+    return {bg:body.backgroundColor,edge:nav.borderRadius,button:tile.borderRadius,minHeight:tile.minHeight,navShadow:nav.boxShadow,cardBg:card.backgroundColor,shadow:card.boxShadow,day:document.documentElement.dataset.theme==='day',overflow:document.documentElement.scrollWidth>innerWidth+1,tileHeight:document.querySelector('.dock>a').getBoundingClientRect().height,press:shell.getPropertyValue('--portfolio-tactile-press').trim(),headingAccent:getComputedStyle(document.querySelector('.hero h1 em')).color,labelsFit:[...document.querySelectorAll('.dock>a .nav-label')].every(el=>el.scrollWidth<=el.clientWidth+1)};
    });
    assert.equal(map.day,theme==='day'); assert.equal(map.bg,theme==='day'?'rgb(232, 238, 239)':'rgb(34, 38, 46)');
    assert.equal(map.edge,'30px');assert.equal(map.button,'12px');assert.ok(map.tileHeight>=44);assert.equal(map.overflow,false);
    assert.match(map.navShadow,/inset/);assert.ok(map.press.startsWith('inset'));
+   assert.match(map.navShadow,theme==='day'?/10px 14px 24px/:/9px 13px 25px/);assert.equal(map.labelsFit,true);
+   if(theme==='night')assert.equal(map.headingAccent,'rgb(183, 215, 202)');
    await page.screenshot({path:`${dir}/${width}-${theme}-home.png`,animations:'disabled'});
    await page.locator('.menu-drawer>summary').click();
    assert.equal(await page.locator('.menu-drawer').getAttribute('open'),'');

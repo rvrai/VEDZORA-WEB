@@ -726,3 +726,14 @@ html[data-theme-wipe] .cursor-scout{display:none}
 @media(max-width:360px){.dock{padding:5px;gap:2px}}
 @media(prefers-reduced-motion:reduce){:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a,.cta){transition:none!important;transform:none!important}}
 @media(forced-colors:active){:is(.glass-tool,.menu-drawer>summary,.menu-drawer nav>a,.dock>a,.cta){border-color:ButtonText;box-shadow:none}}
+
+/* V4 real-browser refinements: keep the approved white background, enforce
+   the light nav shadow after older day-specific selectors, make dark heading
+   accents muted, and fit complete short route labels on small screens. */
+:root:not([data-theme=day]) .hero h1 em{color:#b7d7ca}
+:root[data-theme=day] .home .header .nav,:root[data-theme=day] .subpage .header .nav{
+ box-shadow:var(--portfolio-tactile-shadow)
+}
+@media(max-width:650px){
+ :root .dock>a .nav-label{font-size:clamp(8px,2.15vw,11px);letter-spacing:0;text-transform:none;white-space:nowrap}
+}
