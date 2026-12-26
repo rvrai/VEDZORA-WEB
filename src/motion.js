@@ -3,15 +3,25 @@
 (() => {
  const root=document.documentElement;
  const motion=window.matchMedia('(prefers-reduced-motion: reduce)');
+ // Circuit movement runs in short, visible bursts rather than painting forever.
+ const hero=document.querySelector?.('.hero');
+ let heroVisible=!window.IntersectionObserver,timer=0;
+ const stopHero=()=>{if(timer)window.clearTimeout(timer);timer=0;delete root.dataset.heroMotion;};
+ const burst=()=>{
+  if(!hero||!heroVisible||motion.matches||document.hidden||root.dataset.decorPref!=='on'||timer)return;
+  root.dataset.heroMotion='';
+  timer=window.setTimeout(stopHero,3100);
+ };
  const update=(intro=false)=>{
   if(motion.matches){
-   delete root.dataset.decorMotion;delete root.dataset.decorIntro;delete root.dataset.decorPref;
+   stopHero();delete root.dataset.decorMotion;delete root.dataset.decorIntro;delete root.dataset.decorPref;
    return;
   }
   root.dataset.decorPref='on';
   root.dataset.decorMotion='playing';
   if(intro)root.dataset.decorIntro='';
   else delete root.dataset.decorIntro;
+  if(intro)burst();
  };
  const stopTransition=event=>{if(motion.matches)event.viewTransition?.skipTransition();};
  window.addEventListener('pageswap',stopTransition);
@@ -19,6 +29,21 @@
  window.addEventListener('pageshow',event=>{if(event.persisted)update();});
  motion.addEventListener?.('change',()=>update());
  update(true);
+ if(hero){
+  if(window.IntersectionObserver){
+   const observer=new window.IntersectionObserver(entries=>{
+    heroVisible=entries.some(e=>e.isIntersecting);
+    if(heroVisible)burst();else stopHero();
+   },{threshold:.12});
+   observer.observe(hero);
+  }
+  hero.addEventListener('pointerenter',burst,{passive:true});
+  hero.addEventListener('pointerdown',burst,{passive:true});
+  hero.addEventListener('focusin',burst);
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopHero();});
+  window.addEventListener('pagehide',stopHero);
+ }
+
  // One visual indicator moves between real native links; it never intercepts a click.
  for(const nav of document.querySelectorAll?.('.dock,.mobile nav')??[]){
   const pill=nav.querySelector('.nav-pill');
