@@ -87,10 +87,10 @@
 @keyframes travel-current{0%{opacity:0;stroke-dashoffset:1}13%,89%{opacity:.95}100%{opacity:0;stroke-dashoffset:0}}
 @keyframes word-arrive{0%{opacity:.46;transform:translateY(.19em) rotate(-5deg)}65%{opacity:1;transform:translateY(-.03em) rotate(1.5deg)}100%{opacity:1;transform:none}}
 @media(prefers-reduced-motion:no-preference){
- html[data-decor-motion] .hero-art{animation:circuit-depth 11s ease-in-out infinite}
- html[data-decor-motion] .trace-primary{animation:travel-current 3.8s linear infinite}
- html[data-decor-motion] .trace-secondary{animation:travel-current 4.7s -1.7s linear infinite}
- html[data-decor-motion] .trace-tertiary{animation:travel-current 5.5s -3s linear infinite}
+ html[data-hero-motion] .hero-art{animation:circuit-depth 3s ease-in-out 1}
+ html[data-hero-motion] .trace-primary{animation:travel-current 2.8s linear 1}
+ html[data-hero-motion] .trace-secondary{animation:travel-current 2.5s .25s linear 1}
+ html[data-hero-motion] .trace-tertiary{animation:travel-current 2.2s .6s linear 1}
  html[data-decor-intro] .hero-title .hero-word{animation:word-arrive .46s var(--word-delay) cubic-bezier(.21,.83,.29,1) both}
  html[data-decor-intro] .hero-title .hero-word:nth-child(2){--word-delay:.045s}
  html[data-decor-intro] .hero-title .hero-word:nth-child(3){--word-delay:.09s}
@@ -100,8 +100,8 @@
  html[data-decor-intro] .hero-title em .hero-word:nth-child(2){--word-delay:.27s}
  html[data-decor-intro] .hero-title em .hero-word:nth-child(3){--word-delay:.315s}
  @media(max-width:650px){
-  html[data-decor-motion] .hero-art{animation-name:circuit-depth-mobile;animation-duration:12s}
-  html[data-decor-motion] .trace-tertiary{animation:none}
+  html[data-hero-motion] .hero-art{animation:none}
+  html[data-hero-motion] .trace-secondary,html[data-hero-motion] .trace-tertiary{animation:none}
  }
 }
 
@@ -179,14 +179,14 @@ main{position:relative}
 .chapter-transition.chapter-1{background:radial-gradient(ellipse at 67% 50%,#a3893a28 0,transparent 66%)}
 .chapter-transition.chapter-2{background:radial-gradient(ellipse at 28% 61%,#2589832b 0,transparent 68%)}
 .chapter-transition svg{mask-image:linear-gradient(90deg,transparent,#000 17%,#000 83%,transparent)}
-@keyframes vedzora-chapter-entry{from{opacity:.6;translate:0 16px}to{opacity:1;translate:0 0}}
-@keyframes vedzora-page-in{from{opacity:.42;translate:0 13px}to{opacity:1;translate:0 0}}
-@keyframes vedzora-page-out{from{opacity:1;translate:0 0}to{opacity:0;translate:0 -8px}}
+@keyframes vedzora-chapter-entry{from{opacity:.86;translate:0 8px}to{opacity:1;translate:0 0}}
+@keyframes vedzora-page-in{from{opacity:.72;translate:0 6px}to{opacity:1;translate:0 0}}
+@keyframes vedzora-page-out{from{opacity:1;translate:0 0}to{opacity:.06;translate:0 -5px}}
 @media(prefers-reduced-motion:no-preference){
- ::view-transition-old(root){animation:vedzora-page-out .25s cubic-bezier(.45,0,.75,.45) both}
- ::view-transition-new(root){animation:vedzora-page-in .45s cubic-bezier(.2,.72,.25,1) both}
+ ::view-transition-old(root){animation:vedzora-page-out .18s cubic-bezier(.45,0,.75,.45) both}
+ ::view-transition-new(root){animation:vedzora-page-in .28s cubic-bezier(.2,.72,.25,1) both}
  @supports not (view-transition-name:vedzora-circuit-ribbon){
-  html[data-decor-intro] main{animation:vedzora-page-in .36s ease-out both}
+  html[data-decor-intro] main{animation:vedzora-page-in .26s ease-out both}
  }
  @supports(animation-timeline:view()){
   html[data-decor-motion="playing"] .chapter-transition+section>.wrap{
@@ -196,3 +196,18 @@ main{position:relative}
   }
  }
 }
+
+/* Native, scroll-linked motion is confined to visible decoration and never
+   hides accessible content in a browser that does not implement timelines. */
+@keyframes circuit-drift{from{transform:translateY(7px)}to{transform:translateY(-7px)}}
+@keyframes section-cue{from{translate:0 6px;opacity:.92}to{translate:0 0;opacity:1}}
+@supports(animation-timeline:view()){
+ @media(prefers-reduced-motion:no-preference){
+  html[data-decor-pref=on] .section-head{animation:section-cue linear both;animation-timeline:view();animation-range:entry 0% cover 20%}
+  @media(min-width:800px) and (hover:hover) and (pointer:fine){
+   .stage{view-timeline-name:--stage-reveal;view-timeline-axis:block}
+   html[data-decor-pref=on] .stage::before{animation:circuit-drift linear both;animation-timeline:--stage-reveal;animation-range:entry 0% exit 100%}
+  }
+ }
+}
+html[data-theme-wipe] .hero-art,html[data-theme-wipe] .trace-signal{animation:none!important}
