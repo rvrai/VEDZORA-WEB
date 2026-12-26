@@ -90,8 +90,10 @@ assert all('class="motion-toggle"' not in f.read_text() and 'Reduce decorative m
 assert '.motion-setting' not in css and '.motion-toggle' not in css
 assert 'class="word-signal" aria-hidden="true"' in home and home.count('class="nav-pill"') == 2
 assert '@keyframes word-decode-signal' in css and 'transform-origin:top right;animation:menu-open-at-trigger' in css
-assert re.search(r'animation:circuit-depth[^;}]*infinite',css)
-assert 'animation-name:circuit-depth-mobile' in css and css.count('linear infinite') >= 3
+assert re.search(r'animation:circuit-depth[^;}]*\b1\b',css)
+assert '[data-hero-motion]' in css and not re.search(r'animation:(?:circuit-depth|travel-current)[^;}]*infinite',css)
+assert re.search(r'\[data-hero-motion\] \.hero-art\{animation:none\}',css)
+assert 'animation-timeline:view()' in css
 assert '@view-transition{navigation:auto}' in css and 'prefers-reduced-motion:reduce' in css
 assert home.count('class="chapter-transition chapter-') >= 3
 assert home.count('class="chapter-traces"') == home.count('class="chapter-transition chapter-')

@@ -8,6 +8,28 @@ export function applyTheme(root,button,mode,storage){
  if(label)label.textContent=day?'Day':'Night';
  try{storage?.setItem(THEME_KEY,day?'day':'night');}catch{/* Keep the current page usable. */}
 }
+// View-transition snapshots keep the old screen in place while the new theme
+// flows from the genuine click/tap location. Keyboard activation uses the control.
+export function wipeOrigin(event,button,width,height){
+ const box=button.getBoundingClientRect?.();
+ const x=event?.detail>0&&Number.isFinite(event.clientX)?event.clientX:(box?box.left+box.width/2:width/2);
+ const y=event?.detail>0&&Number.isFinite(event.clientY)?event.clientY:(box?box.top+box.height/2:height/2);
+ return {x:Math.max(0,Math.min(width,x)),y:Math.max(0,Math.min(height,y))};
+}
+export function inkFrames({x,y},width,height){
+ const reach=Math.hypot(Math.max(x,width-x),Math.max(y,height-y))*1.52+8;
+ // Same vertex count in each keyframe makes the organic edge interpolate.
+ // Changing phase introduces gentle asymmetric lobes, not a circular wipe.
+ return [0,.12,.34,.62,1].map((progress,i)=>{
+  const radius=reach*progress,phase=i*.52;
+  const points=Array.from({length:64},(_,n)=>{
+   const a=n*Math.PI/32;
+   const irregular=1+.12*Math.sin(a*3+phase)+.065*Math.sin(a*5-phase*1.2)+.028*Math.cos(a*7+phase)+.035*Math.sin(a*11-phase*1.7)+.022*Math.cos(a*17+phase*.8);
+   return (x+Math.cos(a)*radius*irregular).toFixed(1)+'px '+(y+Math.sin(a)*radius*irregular).toFixed(1)+'px';
+  });
+  return {clipPath:'polygon('+points.join(',')+')',offset:[0,.17,.40,.70,1][i]};
+ });
+}
 export function initTheme(document,browser){
  const root=document.documentElement, button=document.querySelector('#theme-switch');
  if(!button)return;
@@ -17,21 +39,29 @@ export function initTheme(document,browser){
  // Reflect the early, persisted preference; don't require storage for this page.
  applyTheme(root,button,themeMode(root),null);
  button.hidden=false;
- let changing=false;
- button.addEventListener('click',()=>{
+ let changing=false,activeTransition=null;
+ const finish=()=>{changing=false;activeTransition=null;delete root.dataset.themeWipe;};
+ button.addEventListener('click',event=>{
   if(changing)return;
   const next=themeMode(root)==='day'?'night':'day';
   const update=()=>applyTheme(root,button,next,storage);
-  if(reduced.matches||typeof document.startViewTransition!=='function'){update();return;}
+  if(reduced.matches||typeof document.startViewTransition!=='function'||typeof root.animate!=='function'){update();return;}
+  const width=Math.max(1,root.clientWidth||browser.innerWidth||1),height=Math.max(1,root.clientHeight||browser.innerHeight||1);
+  const origin=wipeOrigin(event,button,width,height);
   root.dataset.themeWipe='';
   changing=true;
   try{
-   const transition=document.startViewTransition(update);
-   transition.finished.catch(()=>{if(themeMode(root)!==next)update();}).finally(()=>{
-    changing=false;delete root.dataset.themeWipe;
-   });
-  }catch{changing=false;delete root.dataset.themeWipe;update();}
+   const transition=activeTransition=document.startViewTransition(update);
+   transition.ready.then(()=>{
+    if(reduced.matches){transition.skipTransition();return;}
+    try{
+     root.animate(inkFrames(origin,width,height),{duration:600,easing:'cubic-bezier(.25,.68,.32,1)',fill:'both',pseudoElement:'::view-transition-new(root)'});
+    }catch{transition.skipTransition();}
+   }).catch(()=>{/* The underlying theme update still completes if a snapshot cannot be made. */});
+   transition.finished.catch(()=>{if(themeMode(root)!==next)update();}).finally(finish);
+  }catch{finish();update();}
  });
+ reduced.addEventListener?.('change',()=>{if(reduced.matches)activeTransition?.skipTransition?.();});
  // Storage events synchronize other open Vedzora pages without writing back.
  browser.addEventListener('storage',e=>{if(e.key===THEME_KEY||e.key===null)applyTheme(root,button,e.newValue==='day'?'day':'night',null);});
 }
@@ -112,12 +142,52 @@ export function initReel(reel,browser){
  prev.addEventListener('click',()=>go(active-1));
  next.addEventListener('click',()=>go(active+1));
  dots.forEach((dot,i)=>dot.addEventListener('click',()=>go(i)));
- track.addEventListener('scroll',sync,{passive:true});
+ let frame=0;
+ track.addEventListener('scroll',()=>{
+  if(typeof browser.requestAnimationFrame!=='function'){sync();return;}
+  if(!frame)frame=browser.requestAnimationFrame(()=>{frame=0;sync();});
+ },{passive:true});
  browser.addEventListener('resize',()=>{if(active>=0)go(active);});
  sync();
 }
+// A restrained scatter of warm gold/emerald flecks follows only a moving mouse.
+export const SPARK_LIMIT=10;
+export function initCursorTrail(document,browser){
+ if(!browser.matchMedia||!document.createElement||!document.body||!document.addEventListener)return;
+ const fine=browser.matchMedia('(hover: hover) and (pointer: fine)');
+ const reduced=browser.matchMedia('(prefers-reduced-motion: reduce)');
+ const particles=[];let index=0,last=null;
+ const enabled=()=>fine.matches&&!reduced.matches&&!document.hidden&&!('themeWipe' in document.documentElement.dataset);
+ function clear(){last=null;for(const item of particles){item.animation?.cancel();item.animation=null;}}
+ const onPointer=event=>{
+  if(!enabled()||event.pointerType!=='mouse'||event.target?.closest?.('input,textarea,select,[contenteditable],dialog,.community-auth')){last=null;return;}
+  const x=event.clientX,y=event.clientY,t=event.timeStamp;
+  if(!Number.isFinite(x)||!Number.isFinite(y)||!Number.isFinite(t))return;
+  if(!last){last={x,y,t};return;}
+  const dx=x-last.x,dy=y-last.y,distance=Math.hypot(dx,dy);
+  if(t-last.t<34||distance<12)return;
+  let item=particles[index];
+  if(!item){
+   const node=document.createElement('span');node.className='cursor-spark';node.setAttribute('aria-hidden','true');
+   if(typeof node.animate!=='function')return;
+   document.body.append(node);item={node,animation:null};particles.push(item);
+  }
+  item.animation?.cancel();
+  const spread=(index%3-1)*4,back=Math.min(distance*.32,17);
+  const driftX=-dx/distance*back-dy/distance*spread,driftY=-dy/distance*back+dx/distance*spread;
+  const pos=(a,b,scale)=>'translate3d('+a.toFixed(1)+'px,'+b.toFixed(1)+'px,0) scale('+scale+')';
+  item.node.dataset.sparkTone=index%4===0?'gold':'emerald';
+  item.animation=item.node.animate([{transform:pos(x-2,y-2,1),opacity:.4},{transform:pos(x+driftX-2,y+driftY-2,.15),opacity:0}],{duration:300+index%3*35,easing:'ease-out'});
+  index=(index+1)%SPARK_LIMIT;last={x,y,t};
+ };
+ document.addEventListener('pointermove',onPointer,{passive:true});
+ document.addEventListener('pointerout',event=>{if(!event.relatedTarget)last=null;},{passive:true});
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)clear();});
+ fine.addEventListener?.('change',clear);reduced.addEventListener?.('change',clear);
+ browser.addEventListener?.('pagehide',clear);
+}
 export function initDesign(document,browser){
- initTheme(document,browser);initNavigation(document,browser);
+ initTheme(document,browser);initNavigation(document,browser);initCursorTrail(document,browser);
  for(const reel of document.querySelectorAll('[data-reel]'))initReel(reel,browser);
 }
 if(typeof document!=='undefined'&&typeof window!=='undefined')initDesign(document,window);

@@ -134,3 +134,67 @@ test('one decorative pet moves only when the actual auth form declares aria-busy
  form.setAttribute('aria-busy','false');change();
  assert.equal(pet.parentNode,anchor);assert.equal(pet.dataset.petPhase,undefined);
 });
+
+
+import {wipeOrigin,inkFrames,initCursorTrail,SPARK_LIMIT} from './src/design-shell.mjs';
+test('ink reveal follows actual pointer, keyboard centre and covers every corner',()=>{
+ const button={getBoundingClientRect:()=>({left:300,top:20,width:48,height:44})};
+ assert.deepEqual(wipeOrigin({detail:1,clientX:320,clientY:28},button,390,844),{x:320,y:28});
+ assert.deepEqual(wipeOrigin({detail:0,clientX:0,clientY:0},button,390,844),{x:324,y:42});
+ const frames=inkFrames({x:320,y:28},390,844);
+ assert.equal(frames.length,5);assert.equal(frames[0].offset,0);assert.equal(frames.at(-1).offset,1);
+ const vertices=frames.map(f=>f.clipPath.match(/-?[\d.]+px -?[\d.]+px/g));
+ assert.ok(vertices.every(v=>v.length===64&&v.every(Boolean)));
+ assert.ok(vertices[0].every(p=>p==='320.0px 28.0px'));
+ const points=vertices.at(-1).map(v=>v.split(' ').map(parseFloat));
+ const inside=([x,y])=>points.reduce((yes,[ax,ay],i)=>{const [bx,by]=points[(i+1)%points.length];return ((ay>y)!==(by>y)&&x<(bx-ax)*(y-ay)/(by-ay)+ax)?!yes:yes;},false);
+ assert.ok([[0,0],[390,0],[390,844],[0,844]].every(inside));
+});
+test('hero activity stops at idle, offscreen and reduced-motion',()=>{
+ const data={},listeners={},docListeners={},mediaListeners={};let onIntersection,timer,callbacks=0,cancelled=0;
+ const hero={addEventListener(k,f){listeners[k]=f;}};
+ const document={documentElement:{dataset:data},querySelector:q=>q==='.hero'?hero:null,querySelectorAll:()=>[],addEventListener:(k,f)=>docListeners[k]=f};
+ const media={matches:false,addEventListener:(k,f)=>mediaListeners[k]=f};
+ const window={matchMedia:()=>media,addEventListener(){},setTimeout(fn){timer=fn;callbacks++;return 1;},clearTimeout(){cancelled++},IntersectionObserver:class{constructor(fn){onIntersection=fn} observe(){} }};
+ runInNewContext(script,{window,document});
+ assert.equal(data.heroMotion,undefined);
+ onIntersection([{isIntersecting:true}]);assert.equal(data.heroMotion,'');assert.equal(callbacks,1);
+ listeners.pointerenter();assert.equal(callbacks,1);
+ timer();assert.equal(data.heroMotion,undefined);
+ listeners.pointerdown();assert.equal(data.heroMotion,'');
+ onIntersection([{isIntersecting:false}]);assert.equal(data.heroMotion,undefined);
+ listeners.pointerdown();assert.equal(data.heroMotion,undefined);
+ onIntersection([{isIntersecting:true}]);assert.equal(data.heroMotion,'');
+ media.matches=true;mediaListeners.change();assert.equal(data.heroMotion,undefined);assert.ok(cancelled>=3);
+});
+test('mouse scatter stays bounded and touch/idle create no work',()=>{
+ const handlers={},windowHandlers={},queryHandlers={},children=[],animations=[];
+ const fine={matches:true,addEventListener:(k,f)=>queryHandlers.fine=f},reduced={matches:false,addEventListener:(k,f)=>queryHandlers.reduced=f};
+ const doc={documentElement:{dataset:{}},body:{append:n=>children.push(n)},createElement:()=>({dataset:{},setAttribute(k,v){assert.equal(k,'aria-hidden');assert.equal(v,'true')},animate(frames,opts){const result={cancelled:false,cancel(){this.cancelled=true;}};animations.push({frames,opts,result});return result}}),addEventListener:(k,f,opts)=>{handlers[k]=f;if(k==='pointermove')assert.equal(opts.passive,true)}};
+ const browser={matchMedia:q=>q.includes('reduce')?reduced:fine,addEventListener:(k,f)=>windowHandlers[k]=f};
+ initCursorTrail(doc,browser);
+ const move=(i,type='mouse')=>handlers.pointermove({pointerType:type,clientX:i*14,clientY:i*3,timeStamp:i*40,target:{closest:()=>null}});
+ for(let i=0;i<40;i++)move(i,'touch');assert.equal(children.length,0);
+ for(let i=0;i<40;i++)move(i);assert.equal(children.length,SPARK_LIMIT);assert.ok(animations.every(a=>a.opts.duration<=370));assert.ok(animations.some(a=>a.result.cancelled));
+ reduced.matches=true;queryHandlers.reduced();const count=animations.length;
+ move(100);assert.equal(animations.length,count);assert.ok(animations.every(a=>a.result.cancelled));
+});
+
+test('both theme directions animate the new snapshot, persist state and release the transition guard',async()=>{
+ const root={dataset:{},clientWidth:390,clientHeight:844,animateCalls:[],animate(frames,options){this.animateCalls.push({frames,options})}};
+ const button=element(),label=element(),saves=[];button.querySelector=()=>label;button.getBoundingClientRect=()=>({left:320,top:15,width:48,height:48});
+ const media={matches:false,addEventListener(){}};
+ let finish;const document={documentElement:root,querySelector:()=>button,startViewTransition(update){update();return {ready:Promise.resolve(),finished:new Promise(r=>finish=r),skipTransition(){finish()}}}};
+ const browser={localStorage:{setItem:(k,v)=>saves.push(v)},matchMedia:()=>media,addEventListener(){}};
+ initTheme(document,browser);
+ button.events.click({detail:1,clientX:338,clientY:36});await Promise.resolve();
+ assert.equal(root.dataset.theme,'day');assert.equal(button.attrs.get('aria-pressed'),'true');
+ assert.equal(root.animateCalls[0].options.pseudoElement,'::view-transition-new(root)');
+ assert.match(root.animateCalls[0].frames[0].clipPath,/338.0px 36.0px/);
+ button.events.click({detail:0});assert.equal(root.animateCalls.length,1);
+ finish();await new Promise(r=>setImmediate(r));assert.equal(root.dataset.themeWipe,undefined);
+ button.events.click({detail:0});await Promise.resolve();
+ assert.equal(root.dataset.theme,'night');assert.equal(button.attrs.get('aria-pressed'),'false');
+ assert.match(root.animateCalls[1].frames[0].clipPath,/344.0px 39.0px/);
+ finish();await new Promise(r=>setImmediate(r));assert.deepEqual(saves,['day','night']);
+});
