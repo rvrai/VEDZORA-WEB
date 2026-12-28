@@ -218,3 +218,6 @@ test('reserving an attachment resends the same request key after the single auth
  assert.equal(starts.length,2);assert.equal(starts[0].request_key,starts[1].request_key);
  assert.match(starts[0].request_key,/^[0-9a-f-]{36}$/i);
 });
+
+// The regular CI entrypoint also exercises the numbered public listing.
+import './blog-pagination.test.mjs';
