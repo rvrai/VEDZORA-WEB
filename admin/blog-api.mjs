@@ -128,6 +128,22 @@ function pagination(url){
  if(cursor!==null&&(!m||!uuid.test(m[2])))bad(400,'Invalid cursor.');
  return {limit,cursor:m?[m[1],m[2]]:null};
 }
+// Numbered public listing only. The exclusive UTC second cutoff keeps later
+// publications from shifting pages in an active browsing session.
+function numberedPagination(url){
+ const raw=url.searchParams.get('page'),supplied=url.searchParams.get('before');
+ if(!/^[1-9]\d{0,5}$/.test(raw??'')||url.searchParams.has('cursor')||
+    url.searchParams.getAll('page').length!==1||url.searchParams.getAll('before').length>1)bad(400,'Invalid article page.');
+ const now=new Date().toISOString().slice(0,19)+'Z';
+ if(supplied!==null){
+  const time=Date.parse(supplied);
+  if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(supplied)||!Number.isFinite(time)||
+     new Date(time).toISOString().slice(0,19)+'Z'!==supplied||supplied>now)bad(400,'Invalid article snapshot.');
+ }
+ const before=supplied??now;
+ const {limit}=pagination(url);
+ return {number:Number(raw),limit,before,cutoff:before.slice(0,19).replace('T',' ')};
+}
 // Build a bounded, factual preview from the already-approved public article.
 // Short author summaries remain visible; add real article prose, never fabricated text.
 function listingPreview(excerpt,body){
@@ -194,6 +210,19 @@ async function readRoute(req,env,ctx,attachments,path,url){
   return json({user:actor,sign_in_url:authReady(env)?urlHttps(env.BLOG_SIGN_IN_URL).href:null,capabilities:{attachments:{...disabledAttachments,...caps}}});
  }
  if(path==='/posts'){
+  if(url.searchParams.has('page')){
+   const {number,limit,before,cutoff}=numberedPagination(url);
+   const eligible="FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='published' AND p.published_at<?";
+   // D1 batch is atomic: both reads use the same snapshot of currently visible posts.
+   const [countResult,rowResult]=await env.DB.batch([
+    params(env,'SELECT count(*) AS total '+eligible,cutoff),
+    params(env,`SELECT ${publicPostCols},substr(p.body,1,2200) AS preview_source ${eligible} ORDER BY p.published_at DESC,p.id DESC LIMIT ? OFFSET ?`,cutoff,limit,(number-1)*limit)
+   ]);
+   const total=Number(countResult.results?.[0]?.total);
+   if(!Number.isSafeInteger(total)||total<0||!Array.isArray(rowResult.results))bad(503,'Blog is temporarily unavailable.');
+   const items=rowResult.results.map(({preview_source,...row})=>({...row,preview:listingPreview(row.excerpt,preview_source)}));
+   return json({items,page:number,total,totalPages:Math.max(1,Math.ceil(total/limit)),pageSize:limit,before});
+  }
   const {limit,cursor}=pagination(url);
   const rows=await list(env,`SELECT ${publicPostCols},substr(p.body,1,2200) AS preview_source FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='published'
    ${cursor?'AND (p.published_at<? OR (p.published_at=? AND p.id<?))':''} ORDER BY p.published_at DESC,p.id DESC LIMIT ?`,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),limit+1);
