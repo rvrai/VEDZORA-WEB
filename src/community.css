@@ -106,12 +106,9 @@
  .subpage .sub.community[data-community=public] :is(h2,h3){font-size:1rem}
 }
 
-/* Numbered article index only; comments and author controls retain existing styling. */
-.blog-pagination{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.35rem;margin:1.2rem 0 .5rem}
-.blog-pagination .blog-page-link{display:inline-flex;align-items:center;justify-content:center;min-width:2.75rem;min-height:2.75rem;padding:.25rem .65rem;border:1px solid var(--glass-border,#7997ad);border-radius:.5rem;background:var(--glass-input,#0d2840);color:var(--glass-text,#f4f6fa);text-decoration:none;font-variant-numeric:tabular-nums}
-.blog-pagination a.blog-page-link:is(:hover,:focus-visible){border-color:var(--glass-focus,#00c896);text-decoration:underline}
-.blog-pagination .blog-page-link[aria-current=page]{font-weight:700;border:2px solid var(--glass-focus,#00c896);background:var(--glass-active,#123d41)}
-.blog-pagination .blog-page-link[aria-disabled=true]{opacity:.65}
-.blog-pagination .blog-page-gap{padding:0 .15rem}
-.blog-latest{display:block;width:fit-content;margin:.25rem auto 1rem}
-@media(max-width:480px){.blog-pagination{gap:.3rem}.blog-pagination .blog-page-link{padding:.25rem .45rem}}
+/* Infinite public article tail; author and comment controls remain unchanged. */
+.blog-scroll-tail{overflow-anchor:none;display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:.65rem;min-height:3rem;margin:1rem 0 1.5rem;color:var(--glass-text,#f4f6fa)}
+.blog-scroll-status{margin:0;text-align:center;color:var(--glass-muted,#c6d9dc)}
+.blog-scroll-spinner{width:1.25rem;height:1.25rem;flex:none;border:2px solid var(--glass-border,#7997ad);border-top-color:var(--glass-focus,#00c896);border-radius:50%;animation:blog-tail-spin .85s linear infinite}
+@keyframes blog-tail-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.blog-scroll-spinner{animation:none;border-style:dashed}}
