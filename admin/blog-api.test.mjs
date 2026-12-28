@@ -201,3 +201,21 @@ test('owner draft optimistic locking rejects stale edits and submission, without
  const good=await h.call('POST',path+'/submit',{actor,body:{revision:first.value.post.revision}});
  assert.equal(good.value.post.revision,first.value.post.revision+1);
 });
+
+test('published list previews include meaningful public prose without disclosing full body or private drafts',async()=>{
+ const h=harness(),body='Explain how a request cache works. '+ 'Set a TTL and choose a cache key carefully. '.repeat(20)+' PRIVATE_TAIL_SENTINEL';
+ const r=await h.call('POST','/drafts',{actor:'alice',body:{title:'Request cache walkthrough',excerpt:'Cache primer.',body}});
+ assert.equal(r.status,201);const d=r.value.post;
+ const privateDraft=await h.call('POST','/drafts',{actor:'alice',body:{title:'Private draft',excerpt:'Private summary',body:'PRIVATE_DRAFT_SENTINEL'}});
+ assert.equal(privateDraft.status,201);
+ await h.call('POST','/drafts/'+d.id+'/submit',{actor:'alice'});
+ await h.call('PATCH','/moderation/posts/'+d.id,{actor:'owner',body:{status:'published'}});
+ const list=await h.call('GET','/posts');
+ assert.equal(list.status,200);assert.equal(list.value.items.length,1);
+ const item=list.value.items[0];
+ assert.match(item.preview,/^Cache primer\. Explain how a request cache works\./);
+ assert.ok(item.preview.length>180&&item.preview.length<=460);
+ assert.equal(item.preview_source,undefined);assert.equal(item.body,undefined);
+ assert.doesNotMatch(JSON.stringify(list.value),/PRIVATE_DRAFT_SENTINEL|PRIVATE_TAIL_SENTINEL/);
+ assert.ok(item.published_at);
+});
