@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 HOSTS = {"testing":"admin-testing.vedzora.com","staging":"admin-staging.vedzora.com","production":"admin.vedzora.com"}
 BASE = 'run_worker_first = ["/blog/api/*", "/blog/auth/*", "/owner", "/owner/*", "/owner-assets/*"]'
-ACTIVE = 'run_worker_first = ["/", "/index.html", "/services", "/services/*", "/work", "/work/*", "/contact", "/contact/*", "/blog", "/blog/*", "/sitemap.xml", "/service-index.json", "/owner", "/owner/*", "/owner-assets/*", "/public/*", "/robots.txt"]'
+ACTIVE = 'run_worker_first = ["/", "/index.html", "/services", "/services/*", "/work", "/work/*", "/contact", "/contact/*", "/blog", "/blog/*", "/sitemap.xml", "/llms.txt", "/service-index.json", "/owner", "/owner/*", "/owner-assets/*", "/public/*", "/robots.txt"]'
 
 def configure(text, environment, ready, version):
     if environment not in HOSTS or ready not in ("", "false", "true") or version not in ("0008", "0009"):
