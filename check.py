@@ -29,6 +29,12 @@ blog = (root/'blog/index.html').read_text()
 assert 'name="robots" content="noindex' in blog
 if blog_live:
     author = (root/'blog/author/index.html').read_text()
+    css = (root/'community.css').read_text()
+    public_scope = re.escape('.subpage .sub.community[data-community=public]')
+    assert re.search(public_scope+r'\s*\{[^}]*font-size:\.75rem',css)
+    assert re.search(public_scope+r' h1\s*\{[^}]*font-size:1rem;',css)
+    assert re.search(public_scope+r' :is\(h2,h3\)\s*\{[^}]*font-size:\.875rem;',css)
+    assert re.search(r'@media \(width > 800px\)\{\s*'+public_scope+r' h1\{font-size:1\.125rem\}\s*'+public_scope+r' :is\(h2,h3\)\{font-size:1rem\}\s*\}',css)
     assert 'data-community="public"' in blog and 'data-community="author"' in author
     assert 'class="author-workspace" hidden' in author and 'class="author-upload"' in author
     assert 'name="robots" content="noindex' in author and author.count('data-format=')==11
