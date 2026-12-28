@@ -99,3 +99,9 @@
  .subpage .sub.community[data-community=public] .blog-index{grid-template-columns:minmax(0,1fr)}
  .subpage .sub.community[data-community=public] .community-card{padding:.7rem .8rem}
 }
+
+/* Desktop-only heading refinement; leave the compact mobile and body scale unchanged. */
+@media (width > 800px){
+ .subpage .sub.community[data-community=public] h1{font-size:1.125rem}
+ .subpage .sub.community[data-community=public] :is(h2,h3){font-size:1rem}
+}
