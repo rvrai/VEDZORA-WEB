@@ -15,6 +15,26 @@ export function retryAfterText(raw,now=Date.now()){
  return 'Try again in '+seconds+(seconds===1?' second.':' seconds.');
 }
 const messages={401:'Sign in first.',403:'Your account does not have access to this action.',404:'Not available.',409:'This has changed. Refresh and try again.',413:'This file is too large.',415:'That file type is not supported.',429:'Too many requests. Try again in a moment.'};
+export const articlePage=value=>/^[1-9]\d{0,5}$/.test(String(value??''))?Number(value):1;
+export function articleSnapshot(value){
+ if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value))return null;
+ const time=Date.parse(value);
+ return Number.isFinite(time)&&new Date(time).toISOString().slice(0,19)+'Z'===value?value:null;
+}
+export function articlePageLinks(current,total){
+ if(!Number.isSafeInteger(current)||!Number.isSafeInteger(total)||current<1||current>total||total<1)return [];
+ if(total<=7)return Array.from({length:total},(_,i)=>i+1);
+ const numbers=[...new Set([1,total,...Array.from({length:5},(_,i)=>Math.max(2,Math.min(total-5,current-2))+i)])].sort((a,b)=>a-b);
+ return numbers.flatMap((number,i)=>i&&number-numbers[i-1]>1?[null,number]:[number]);
+}
+export function articlePageHref(href,number,before){
+ const url=new URL(href);
+ url.searchParams.set('page',String(articlePage(number)));
+ url.searchParams.delete('post');
+ if(articleSnapshot(before))url.searchParams.set('before',before);else url.searchParams.delete('before');
+ url.hash='';
+ return url.pathname+url.search;
+}
 export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
  let refreshFlight=null,sessionProbe=null,epoch=0,cycle=0,lastRefreshError=null;
  const errorFor=(response)=>{
@@ -71,6 +91,8 @@ export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
   moderation:(type)=>request('/moderation/'+queueName(type)),
   moderate:(type,item,status)=>request('/moderation/'+queueName(type)+'/'+id(item),{method:'PATCH',data:{status}}),
   posts:(c)=>request('/posts'+cursor(c)),
+  postsPage:(number,before)=>request('/posts?page='+articlePage(number)+(articleSnapshot(before)?'&before='+encodeURIComponent(before):'')),
+
   post:(s)=>request('/posts/'+slug(s)),
   comments:(post,c)=>request('/posts/'+id(post)+'/comments'+cursor(c)),
   vote:(post,value)=>request('/posts/'+id(post)+'/vote',{method:'PUT',data:{value}}),
