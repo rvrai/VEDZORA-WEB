@@ -22,7 +22,22 @@ class Page(HTMLParser):
         if t in ('a','link','script','img'): self.refs.extend(a[k] for k in ('href','src') if k in a)
     def handle_endtag(self,t):
         if t=='nav': self.nav=None
-pages=sorted(root.rglob('*.html'))
+# OAuth fallback is not a marketing page; verify it under a stricter isolated contract.
+callback=root/'fyers/callback.html'
+association=root/'.well-known/assetlinks.json'
+if (root/'sitemap.xml').is_file():
+    import json
+    assert callback.is_file() and association.is_file()
+    html=callback.read_text()
+    assert 'name="robots" content="noindex,nofollow"' in html and 'name="referrer" content="no-referrer"' in html
+    assert not re.search(r'<(?:script|form|iframe|link|img|a)\b',html,re.I)
+    assert '/fyers/callback' not in (root/'sitemap.xml').read_text()
+    assert json.loads(association.read_text())==[{'relation':['delegate_permission/common.handle_all_urls'],'target':{'namespace':'android_app','package_name':'in.vedzora.collector','sha256_cert_fingerprints':['CF:D5:D9:D5:0C:34:B0:B2:23:8D:3C:82:B9:46:A3:7D:65:04:2C:5D:B0:4E:5F:0D:E8:60:D2:F3:33:0A:0B:52']}}]
+    policy=(root/'_headers').read_text().split('/fyers/callback\n',1)[1].split('\n/.well-known/',1)[0]
+    assert 'Cache-Control: no-store' in policy and 'Referrer-Policy: no-referrer' in policy
+else:
+    assert not callback.exists() and not association.exists()
+pages=sorted(p for p in root.rglob('*.html') if p!=callback)
 blog_live = (root/'blog/author/index.html').is_file()
 assert len(pages)==(9 if blog_live else 8), pages
 blog = (root/'blog/index.html').read_text()
