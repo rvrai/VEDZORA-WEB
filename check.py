@@ -51,6 +51,20 @@ else:
 assert all('href="/blog/index.html"' in f.read_text() for f in pages)
 if (root/'sitemap.xml').is_file():
     assert 'https://vedzora.com/blog/' not in (root/'sitemap.xml').read_text()
+    assert (root/'llms.txt').is_file()
+    discovery=(root/'llms.txt').read_text()
+    assert discovery.startswith('# Vedzora\n')
+    assert 'https://vedzora.com/services/android/' in discovery
+    assert 'https://vedzora.com/contact/' in discovery
+    assert not re.search(r'admin[.-]|/owner|/blog/author|/public/|/api/',discovery)
+    sitemap=(root/'sitemap.xml').read_text()
+    assert all(url in sitemap or url=='https://vedzora.com/sitemap.xml' for url in re.findall(r'\((https://vedzora\.com/[^)]*)\)',discovery))
+    if not os.environ.get('VEDZORA_CONTENT_FILE') and not os.environ.get('VEDZORA_API_ORIGIN'):
+        import json
+        schema=re.search(r'<script type="application/ld\+json">(.*?)</script>',(root/'index.html').read_text())
+        assert schema and {item['@type'] for item in json.loads(schema.group(1))['@graph']}=={'Organization','WebSite'}
+else:
+    assert not (root/'llms.txt').exists()
 parsed={}
 for f in pages:
     s=f.read_text()
