@@ -127,3 +127,46 @@ test('production discovery text tracks published service routes, excludes privat
  assert.deepEqual(schema['@graph'].map(item=>item['@type']),['Organization','WebSite']);
  assert.doesNotMatch(renderManagedRoute(model,'/',{production:false}).body,/application\/ld\+json/);
 });
+
+test('published articles automatically receive canonical SEO, crawlable HTML and sitemap; all private states remain inaccessible',async()=>{
+ const f=fixture(),cookie=f.cookieOf(await f.login());
+ const writer=f.db.prepare("SELECT id FROM blog_accounts LIMIT 1").get().id;
+ const insert=f.db.prepare("INSERT INTO blog_posts(id,author_id,slug,title,excerpt,body,status) VALUES(?,?,?,?,?,?,?)");
+ const publicId='00000000-0000-4000-8000-000000000001';
+ insert.run(publicId,writer,'kotlin-cache','Kotlin cache','', 'Learn **cache invalidation** with safe examples. <script>alert(1)</script> [Reference](https://example.test/a)','pending');
+ insert.run('00000000-0000-4000-8000-000000000002',writer,'private-draft','Private draft','Private summary','NEVER_PUBLIC_DRAFT','draft');
+ insert.run('00000000-0000-4000-8000-000000000003',writer,'pending-review','Pending','Pending summary','NEVER_PUBLIC_PENDING','pending');
+ const prod='https://vedzora.com',env={...f.env,BLOG_PUBLIC_ORIGIN:prod};
+ const get=(path,opts={})=>worker.fetch(f.request(path,{host:prod,...opts}),env,{});
+ assert.equal((await get('/blog/posts/kotlin-cache/')).status,404);
+ const published=await f.call('/blog/api/moderation/posts/'+publicId,{cookie,method:'POST',data:{status:'published'}});
+ assert.equal(published.status,200);
+ let r=await get('/blog/posts/kotlin-cache/');assert.equal(r.status,200);
+ const html=await r.text();
+ assert.match(html,/<link rel="canonical" href="https:\/\/vedzora\.com\/blog\/posts\/kotlin-cache\/"\s*>/);
+ assert.match(html,/<title>Kotlin cache \| Vedzora<\/title>/);
+ assert.match(html,/<meta name="description" content="Learn cache invalidation with safe examples\./);
+ assert.match(html,/<strong>cache invalidation<\/strong>/);assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+ assert.doesNotMatch(html,/<script>alert|NEVER_PUBLIC|synthetic-owner@example\.test|noindex/);
+ const schema=JSON.parse(html.match(/<script type="application\/ld\+json">([^]*?)<\/script>/)[1]);
+ assert.equal(schema['@type'],'BlogPosting');assert.equal(schema.headline,'Kotlin cache');assert.equal(schema.url,prod+'/blog/posts/kotlin-cache/');assert.ok(schema.datePublished);
+ assert.equal(r.headers.get('Cache-Control'),'no-store');
+ r=await get('/blog/index.html?post=kotlin-cache');assert.equal(r.status,302);assert.equal(r.headers.get('Location'),prod+'/blog/posts/kotlin-cache/');
+ r=await get('/blog/posts/kotlin-cache/',{method:'HEAD'});assert.equal(r.status,200);assert.equal(await r.text(),'');
+ for(const slug of ['private-draft','pending-review','unknown']){
+  r=await get('/blog/posts/'+slug+'/',{cookie});assert.equal(r.status,404);assert.match(r.headers.get('X-Robots-Tag'),/noindex/);assert.doesNotMatch(await r.text(),/NEVER_PUBLIC/);
+ }
+ r=await get('/sitemap.xml');let map=await r.text();assert.match(map,/blog\/posts\/kotlin-cache\//);assert.doesNotMatch(map,/private-draft|pending-review|\/blog\/author|owner/);
+ const preview=await worker.fetch(f.request('/blog/posts/kotlin-cache/',{host:site}),f.env,{});assert.equal(preview.status,404);assert.match(preview.headers.get('X-Robots-Tag'),/noindex/);
+ const archived=await f.call('/blog/api/moderation/posts/'+publicId,{cookie,method:'POST',data:{status:'archived'}});assert.equal(archived.status,200);
+ assert.equal((await get('/blog/posts/kotlin-cache/')).status,404);
+ assert.doesNotMatch(await (await get('/sitemap.xml')).text(),/kotlin-cache/);
+});
+test('author-provided published summary takes priority; metadata never executes content',()=>{
+ const article={slug:'safe-post',title:'Real title',excerpt:'Author-approved short summary',body:'Body text',status:'published',author_name:'mailbox@example.test',published_at:'2026-12-28 00:00:00'};
+ const rendered=renderManagedRoute(initialSiteContent(),'/blog/posts/safe-post/',{production:true,article});
+ assert.match(rendered.body,/<meta name="description" content="Author-approved short summary">/);
+ assert.doesNotMatch(rendered.body,/mailbox@example\.test/);
+ const hidden=renderManagedRoute(initialSiteContent(),'/blog/posts/safe-post/',{production:true,article:{...article,status:'pending'}});
+ assert.equal(hidden.status,404);assert.doesNotMatch(hidden.body,/Body text|Author-approved short summary/);
+});

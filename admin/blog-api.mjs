@@ -128,6 +128,17 @@ function pagination(url){
  if(cursor!==null&&(!m||!uuid.test(m[2])))bad(400,'Invalid cursor.');
  return {limit,cursor:m?[m[1],m[2]]:null};
 }
+// Build a bounded, factual preview from the already-approved public article.
+// Short author summaries remain visible; add real article prose, never fabricated text.
+function listingPreview(excerpt,body){
+ const clean=value=>String(value??'').replace(/\u0060{3}[^]*?(?:\u0060{3}|$)/g,' ').replace(/\[([^\]\n]+)\]\([^)\n]+\)/g,'$1').replace(/<[^>]*>/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/[#*_\u0060]/g,' ').replace(/\s+/g,' ').trim();
+ const first=clean(excerpt),prose=clean(body);
+ const combined=first.length>=300||!prose?first:!first||prose.startsWith(first)?prose:first+' '+prose;
+ const chars=Array.from(combined);
+ if(chars.length<=460)return combined;
+ const clipped=chars.slice(0,459).join('');
+ return (clipped.replace(/\s+\S*$/,'')||clipped)+'…';
+}
 function page(rows,limit,dateKey){
  const items=rows.slice(0,limit),last=items.at(-1);
  return {items,next:rows.length>limit&&last?last[dateKey]+'|'+last.id:null};
@@ -184,9 +195,9 @@ async function readRoute(req,env,ctx,attachments,path,url){
  }
  if(path==='/posts'){
   const {limit,cursor}=pagination(url);
-  const rows=await list(env,`SELECT ${publicPostCols} FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='published'
+  const rows=await list(env,`SELECT ${publicPostCols},substr(p.body,1,2200) AS preview_source FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='published'
    ${cursor?'AND (p.published_at<? OR (p.published_at=? AND p.id<?))':''} ORDER BY p.published_at DESC,p.id DESC LIMIT ?`,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),limit+1);
-  return json(page(rows,limit,'published_at'));
+  return json(page(rows.map(({preview_source,...row})=>({...row,preview:listingPreview(row.excerpt,preview_source)})),limit,'published_at'));
  }
  let m=path.match(/^\/posts\/([^/]+)\/comments$/);
  if(m){

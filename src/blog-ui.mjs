@@ -45,7 +45,7 @@ async function initialize(area){
   await authors(area,status,session);
   return;
  }
- const href=new URL(location.href),slug=safeSlug(href.searchParams.get('post'));
+ const href=new URL(location.href),serverSlug=safeSlug(area.dataset.articleSlug),slug=serverSlug||safeSlug(href.searchParams.get('post'));
  const auth=area.querySelector('.community-account'), shell=area.querySelector('.community-content');
  if(session.user) auth.append(el('a','Author workspace',{class:'textlink',href:'/blog/author/index.html'}));
  else if(session.available) auth.append(el('a','Sign in or create an account',{href:'/blog/author/index.html',class:'textlink'}));
@@ -56,7 +56,9 @@ async function initialize(area){
     if(!safeSlug(item?.slug)||!line(item.title,160))continue;
     const a=el('a',line(item.title,160),{href:'/blog/index.html?post='+encodeURIComponent(item.slug)});
     const li=el('li','',{class:'community-card'}),h=el('h2');
-    h.append(a); li.append(h,el('p',describe(item)),el('p',line(item.excerpt,500)));
+    h.append(a); li.append(h,el('p',describe(item),{class:'blog-card-meta'}));
+    const excerpt=line(item.preview||item.excerpt,550);
+    if(excerpt)li.append(el('p',excerpt,{class:'blog-card-preview'}));
     list.append(li);
    }
    if(!append&&!list.children.length) list.append(el('li','No articles published yet.'));
@@ -64,6 +66,7 @@ async function initialize(area){
   return;
  }
  status.textContent='Loading article…';
+ area.dataset.articleSlug=slug;
  try {
   const {post}=await api.post(slug);
   if(!safeId(post?.id)||!line(post.title,160)) throw new Error();
@@ -73,13 +76,14 @@ async function initialize(area){
   if(heading){heading.textContent=line(post.title,160);document.title=heading.textContent+' | Vedzora';}
   const intro=area.querySelector('.lede');
   if(intro) intro.textContent=describe(post);
-  const article=el('article','',{class:'blog-post-body'});
+  const article=serverSlug?shell.querySelector('.blog-post-body'):el('article','',{class:'blog-post-body'});
+  if(!article)throw new Error();
   fillMarkup(article,post.body);
   attachments(article,post.attachments);
-  shell.append(back,article);
+  if(!serverSlug)shell.append(back,article);
   voting(shell,post,session);
   await discuss(shell,post,session);
- } catch(error) {status.textContent=error?.status===404?'Article not found.':'Article unavailable. Try again later.';shell.prepend(el('a','Browse the blog',{href:'/blog/index.html',class:'textlink'}));}
+ } catch(error) {if(serverSlug&&error?.status===404)shell.replaceChildren();status.textContent=error?.status===404?'Article not found.':'Article unavailable. Try again later.';shell.prepend(el('a','Browse the blog',{href:'/blog/index.html',class:'textlink'}));}
 }
 async function pages(parent,status,load,render,label){
  const more=el('button','Load more '+label,{type:'button',class:'blog-button'});

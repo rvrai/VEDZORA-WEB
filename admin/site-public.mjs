@@ -1,4 +1,5 @@
 import {readPublished} from './site-owner.mjs';
+import {initialSiteContent} from './site-content.mjs';
 import {renderManagedRoute,normalizeManagedRoute} from '../src/site-render.mjs';
 const p=(e,q,...args)=>e.DB.prepare(q).bind(...args);
 const json=(v,status=200)=>new Response(JSON.stringify(v),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}});
@@ -26,6 +27,29 @@ async function readBody(req){
 const clean=(v,max)=>typeof v==='string'&&!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(v)&&v.trim().length<=max?v.trim():'';
 export async function serveManagedPublic(req,env,{fetcher=(...args)=>fetch(...args)}={}){
  const u=new URL(req.url),path=u.pathname;
+ const canonicalArticle=path.startsWith('/blog/posts/');
+ const legacyArticle=/^\/blog\/(?:index\.html)?$/.test(path)&&u.searchParams.has('post');
+ const production=env.BLOG_PUBLIC_ORIGIN==='https://vedzora.com';
+ const blogSeo=production&&env.BLOG_ENABLED==='on'&&env.SITE_CONTENT_ENABLED==='on'&&env.DB&&allowedOrigin(req,env);
+ const articleError=status=>new Response(req.method==='HEAD'?null:status===404?'Article not found.':'Article temporarily unavailable.',{status,headers:{'Content-Type':'text/plain; charset=utf-8','Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow','X-Content-Type-Options':'nosniff'}});
+ if(canonicalArticle||legacyArticle&&blogSeo){
+  if(!blogSeo||!['GET','HEAD'].includes(req.method))return articleError(404);
+  const slug=legacyArticle?u.searchParams.get('post'):normalizeManagedRoute(path)?.split('/')[3];
+  if(typeof slug!=='string'||slug.length>100||!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug))return articleError(404);
+  try{
+   const ip=req.headers.get('CF-Connecting-IP');
+   if(!ip||ip.length>45||!/^[0-9a-f:.]+$/i.test(ip)||!env.BLOG_API_IP_LIMITER?.limit)return articleError(503);
+   const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(ip)))].map(x=>x.toString(16).padStart(2,'0')).join('');
+   if(!(await env.BLOG_API_IP_LIMITER.limit({key:'article-page:'+hash}))?.success)return articleError(429);
+   const article=await p(env,"SELECT p.slug,p.title,p.excerpt,p.body,p.status,p.published_at,a.display_name AS author_name FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='published' AND p.slug=?",slug).first();
+   if(!article)return articleError(404);
+   const route='/blog/posts/'+slug+'/';
+   if(legacyArticle||path!==route||u.origin!=='https://vedzora.com'||u.search)return new Response(null,{status:302,headers:{Location:'https://vedzora.com'+route,'Cache-Control':'no-store'}});
+   const published=await readPublished(env);
+   const content=renderManagedRoute(published?.content??initialSiteContent(),route,{production:true,blogEnabled:true,article});
+   return new Response(req.method==='HEAD'?null:content.body,{status:content.status,headers:{...safeHeaders('',u.origin,true),'Cache-Control':'no-store','Content-Type':'text/html; charset=utf-8'}});
+  }catch{return articleError(503);}
+ }
  if(!allowedOrigin(req,env)||env.SITE_CONTENT_ENABLED!=='on'||!env.DB)return null;
  const route=normalizeManagedRoute(path);
  if(!route&&!isSitePath(path))return null;
@@ -59,14 +83,15 @@ export async function serveManagedPublic(req,env,{fetcher=(...args)=>fetch(...ar
   }catch{return json({error:'Unable to submit. Use the direct email link.'},503);}
  }
  // The original static deployment stays the fallback until the owner publishes.
- if(!published||!['GET','HEAD'].includes(req.method))return null;
+ if(!['GET','HEAD'].includes(req.method)||!published&&!(blogSeo&&route==='/sitemap.xml'))return null;
  try{
-  const production=env.BLOG_PUBLIC_ORIGIN==='https://vedzora.com';
   const key=submissionsEnabled(req,env)?siteKey(env):'';
   let visibleComments=[];if(route==='/'&&enabledComments(published))try{visibleComments=await comments(env);}catch{}
-  const content=renderManagedRoute(published.content,route,{production,blogEnabled:env.BLOG_ENABLED==='on',apiOrigin:key?u.origin:'',siteKey:key,comments:visibleComments});
+  let articleSlugs=[];
+  if(blogSeo&&route==='/sitemap.xml')articleSlugs=(await p(env,"SELECT slug FROM blog_posts WHERE status='published' ORDER BY published_at DESC,id DESC LIMIT 10000").all()).results.map(row=>row.slug);
+  const content=renderManagedRoute(published?.content??initialSiteContent(),route,{production,blogEnabled:env.BLOG_ENABLED==='on',apiOrigin:key?u.origin:'',siteKey:key,comments:visibleComments,articleSlugs});
   if(!content)return null;
-  const headers={...safeHeaders(key,u.origin,content.type==='text/html'),'Content-Type':content.type+'; charset=utf-8','X-Site-Revision':String(published.revision)};
+  const headers={...safeHeaders(key,u.origin,content.type==='text/html'),'Content-Type':content.type+'; charset=utf-8',...(published?{'X-Site-Revision':String(published.revision)}:{})};
   if(content.status===404||route==='/blog/author/')headers['X-Robots-Tag']='noindex, nofollow';
   return new Response(req.method==='HEAD'?null:content.body,{status:content.status,headers});
  }catch{return null;}
