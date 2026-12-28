@@ -47,3 +47,55 @@
 .blog-auth-notice h3{margin:0 0 .45rem}
 .blog-auth-notice p+p{margin-top:.45rem}
 .blog-attachments img{display:block;max-inline-size:min(100%,42rem);height:auto;border-radius:.65rem}
+
+/* Compact public editorial layout. Relative sizes keep browser text zoom intact;
+   this scope deliberately excludes author login, private drafts and Owner Studio. */
+.subpage .sub.community[data-community=public]{
+ max-width:62rem;padding-block:1rem 2rem;font-size:.75rem;line-height:1.65;min-width:0;
+}
+.subpage .sub.community[data-community=public] h1{
+ font-size:1.125rem;line-height:1.35;letter-spacing:-.02em;max-width:none;text-wrap:initial;overflow-wrap:anywhere;
+}
+.subpage .sub.community[data-community=public] :is(h2,h3){
+ font-size:.875rem;line-height:1.45;letter-spacing:-.01em;text-wrap:initial;overflow-wrap:anywhere;
+}
+.subpage .sub.community[data-community=public] :is(p,li,a,button,label,legend,textarea,code){
+ font-size:inherit;line-height:inherit;overflow-wrap:anywhere;
+}
+.subpage .sub.community[data-community=public] h2 a{font-size:inherit}
+.subpage .sub.community[data-community=public]>.eyebrow{font-size:.6875rem;margin:0 0 .3rem}
+.subpage .sub.community[data-community=public]>.lede{font-size:.75rem;max-width:56rem;margin:.35rem 0 .25rem;line-height:1.6}
+.subpage .sub.community[data-community=public] .community-account{margin:.2rem 0 .4rem}
+.subpage .sub.community[data-community=public] .community-status{margin:.25rem 0}
+.subpage .sub.community[data-community=public] :is(.community-account,.community-status):empty{display:none}
+.subpage .sub.community[data-community=public] .blog-index{
+ grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;align-items:stretch;margin:.65rem 0;
+}
+.subpage .sub.community[data-community=public] .community-card{
+ display:flex;flex-direction:column;gap:.35rem;min-width:0;margin:0;padding:.85rem 1rem;border-radius:.65rem;
+}
+.subpage .sub.community[data-community=public] .community-card h2{margin:0}
+.subpage .sub.community[data-community=public] .community-card h2 a{
+ display:flex;align-items:center;min-height:44px;text-decoration:none;
+}
+.subpage .sub.community[data-community=public] .community-card h2 a:is(:hover,:focus-visible){text-decoration:underline}
+.subpage .sub.community[data-community=public] .blog-card-meta{
+ color:var(--glass-muted,var(--sub));font-size:.6875rem;margin:0;letter-spacing:.015em;
+}
+.subpage .sub.community[data-community=public] .blog-card-preview{color:var(--sub);margin:0;line-height:1.65}
+.subpage .sub.community[data-community=public][data-article-slug]{max-width:51rem}
+.subpage .sub.community[data-community=public] .blog-post-body{
+ min-width:0;max-width:100%;font-size:.75rem;line-height:1.75;overflow-wrap:anywhere;
+}
+.subpage .sub.community[data-community=public] .blog-post-body :is(h2,h3){margin:1rem 0 .35rem}
+.subpage .sub.community[data-community=public] .blog-post-body :is(p,li,blockquote,aside){margin:.5rem 0}
+.subpage .sub.community[data-community=public] .blog-post-body a{display:inline;min-height:0;white-space:normal}
+.subpage .sub.community[data-community=public] .blog-post-body pre{
+ max-width:100%;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;font-size:.75rem;
+}
+.subpage .sub.community[data-community=public] .blog-post-body pre code{font-size:inherit}
+.subpage .sub.community[data-community=public] :is(.blog-voting,.blog-discussion,.blog-comment){margin-top:.65rem;padding:.75rem;min-width:0}
+@media(max-width:800px){
+ .subpage .sub.community[data-community=public] .blog-index{grid-template-columns:minmax(0,1fr)}
+ .subpage .sub.community[data-community=public] .community-card{padding:.7rem .8rem}
+}
