@@ -182,3 +182,18 @@ assert ':root[data-theme=day]' in glass and 'prefers-reduced-motion:reduce' in g
 assert 'mask-composite:intersect' in glass and 'overflow:hidden;overflow:clip;background:transparent;border:0' in glass
 assert 'transparent 52%,var(--bg) 100%' in glass and 'var(--bg) 0%,transparent 18%,transparent 82%,var(--bg) 100%' in glass
 print(f'{len(pages)} pages passed local navigation, markup, metadata and enquiry checks')
+
+# Exercise the exact production owner template gate before deploying.
+import runpy
+owner_config=runpy.run_path('scripts/configure-site-owner.py')
+template=Path('wrangler.community.example.toml').read_text()
+configure=owner_config['configure']
+for stage in ('production','staging','testing'):
+    for ready, version in (('true','0009'),('false','0008')):
+        built=configure(template,stage,ready,version)
+        assert ('"/fyers/callback"' in built)==(stage=='production')
+        assert ('"/.well-known/assetlinks.json"' in built)==(stage=='production')
+        assert 'SITE_PUBLIC_SUBMISSIONS = "off"' in built
+        assert '"/owner-assets/*"' in built
+        assert ('SITE_ADMIN_ENABLED = "on"' in built)==(ready=='true')
+        assert ('"/blog/*"' in built)==(ready=='true')
