@@ -9,6 +9,15 @@ function sameOrigin(value,origin){
 }
 export default {async fetch(request,env,ctx) {
  const current=new URL(request.url),path=current.pathname;
+ // Exact owner-controlled App Link endpoints; no query, credentials, cookies or third-party scripts are processed.
+ if(current.origin==='https://vedzora.com'&&(path==='/fyers/callback'||path==='/.well-known/assetlinks.json')){
+  const read=request.method==='GET'||request.method==='HEAD';
+  const headers={'Cache-Control':'no-store, no-transform','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff','X-Robots-Tag':'noindex, nofollow','Content-Security-Policy':"default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"};
+  if(!read)return new Response('Method not allowed.',{status:405,headers:{...headers,Allow:'GET, HEAD'}});
+  const association=path==='/.well-known/assetlinks.json';
+  const body=association?JSON.stringify([{relation:['delegate_permission/common.handle_all_urls'],target:{namespace:'android_app',package_name:'in.vedzora.collector',sha256_cert_fingerprints:['CF:D5:D9:D5:0C:34:B0:B2:23:8D:3C:82:B9:46:A3:7D:65:04:2C:5D:B0:4E:5F:0D:E8:60:D2:F3:33:0A:0B:52']}}]):'Open the Vedzora Data Collector app. If this browser page appeared after sign-in, return to the app and verify its Android App Links before starting a new sign-in. Do not share the previous authorization URL.';
+  return new Response(request.method==='HEAD'?null:body,{headers:{...headers,'Content-Type':association?'application/json; charset=utf-8':'text/plain; charset=utf-8'}});
+ }
  // The admin hostname is a distinct origin; nothing in the public cookie realm grants owner access.
  if(env.SITE_ADMIN_ORIGIN&&current.origin===env.SITE_ADMIN_ORIGIN)return serveSiteOwner(request,env,ctx);
  if(path==='/owner'||path.startsWith('/owner/')||path.startsWith('/owner-assets/'))return new Response('Not found.',{status:404,headers:{'Cache-Control':'no-store','X-Robots-Tag':'noindex, nofollow'}});

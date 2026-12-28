@@ -170,3 +170,16 @@ test('author-provided published summary takes priority; metadata never executes 
  const hidden=renderManagedRoute(initialSiteContent(),'/blog/posts/safe-post/',{production:true,article:{...article,status:'pending'}});
  assert.equal(hidden.status,404);assert.doesNotMatch(hidden.body,/Body text|Author-approved short summary/);
 });
+
+test('FYERS worker returns exact signed app association and isolated no-store text fallback',async()=>{
+ const env={ASSETS:{fetch:async()=>{throw new Error('unexpected asset fallback');}}};
+ const url='https://vedzora.com';
+ const assoc=await worker.fetch(new Request(url+'/.well-known/assetlinks.json'),env,{});
+ assert.equal(assoc.status,200);assert.match(assoc.headers.get('content-type'),/^application\/json/);
+ assert.deepEqual(await assoc.json(),JSON.parse(readFileSync(new URL('../src/fyers/assetlinks.json',import.meta.url),'utf8')));
+ const fallback=await worker.fetch(new Request(url+'/fyers/callback?auth_code=synthetic-code&state=synthetic-state'),env,{});
+ assert.equal(fallback.status,200);assert.match(fallback.headers.get('content-type'),/^text\/plain/);assert.equal(fallback.headers.get('cache-control'),'no-store, no-transform');assert.equal(fallback.headers.get('referrer-policy'),'no-referrer');
+ const text=await fallback.text();assert.match(text,/Vedzora Data Collector/);assert.doesNotMatch(text,/synthetic-code|synthetic-state|<script/);
+ const head=await worker.fetch(new Request(url+'/.well-known/assetlinks.json',{method:'HEAD'}),env,{});assert.equal(await head.text(),'');
+ const post=await worker.fetch(new Request(url+'/fyers/callback',{method:'POST',body:'synthetic'}),env,{});assert.equal(post.status,405);
+});
