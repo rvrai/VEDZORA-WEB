@@ -5,15 +5,23 @@ HOSTS = {"testing":"admin-testing.vedzora.com","staging":"admin-staging.vedzora.
 BASE = 'run_worker_first = ["/blog/api/*", "/blog/auth/*", "/owner", "/owner/*", "/owner-assets/*"]'
 ACTIVE = 'run_worker_first = ["/", "/index.html", "/services", "/services/*", "/work", "/work/*", "/contact", "/contact/*", "/blog", "/blog/*", "/sitemap.xml", "/llms.txt", "/service-index.json", "/owner", "/owner/*", "/owner-assets/*", "/public/*", "/robots.txt"]'
 
+FYERS_ROUTES = ', "/fyers/callback", "/.well-known/assetlinks.json"]'
+def public_routes(routes, environment):
+    return routes[:-1] + FYERS_ROUTES if environment == "production" else routes
+
 def configure(text, environment, ready, version):
     if environment not in HOSTS or ready not in ("", "false", "true") or version not in ("0008", "0009"):
         raise ValueError("Invalid owner configuration")
     if ready != "true":
+        if environment == "production":
+            if text.count(BASE) != 1:
+                raise ValueError("Owner configuration template mismatch")
+            return text.replace(BASE, public_routes(BASE, environment))
         return text
     if version != "0009":
         raise ValueError("Apply and attest migration 0009 before enabling owner studio")
     replacements = {
-        BASE: ACTIVE,
+        BASE: public_routes(ACTIVE, environment),
         'SITE_ADMIN_ENABLED = "off"': 'SITE_ADMIN_ENABLED = "on"',
         'SITE_CONTENT_ENABLED = "off"': 'SITE_CONTENT_ENABLED = "on"',
         'SITE_ADMIN_ORIGIN = ""': f'SITE_ADMIN_ORIGIN = "https://{HOSTS[environment]}"',
