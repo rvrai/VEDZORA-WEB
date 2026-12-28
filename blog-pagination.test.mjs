@@ -100,8 +100,8 @@ test('client page parsing, complete five-page controls, long window, stable URL 
  assert.ok(seen.every(x=>x[1].credentials==='same-origin'&&x[1].cache==='no-store'));
 });
 
-// Exercise actual browser module against an intentionally minimal DOM fixture.
-// This checks the rendered elements and URLs, not CSS or physical browser layout.
+// Actual browser listing module with controllable IntersectionObserver, DOM,
+// history, and network fixtures. This is not physical browser/layout testing.
 class Element {
  constructor(tag){this.tagName=tag;this.attrs=new Map();this.children=[];this.textContent='';this.dataset={};this.hidden=false;this.listeners=new Map();}
  setAttribute(k,v){this.attrs.set(k,String(v));}
@@ -109,58 +109,105 @@ class Element {
  append(...values){this.children.push(...values);}
  replaceChildren(...values){this.children=[...values];}
  addEventListener(name,fn){this.listeners.set(name,fn);}
+ getBoundingClientRect(){return {top:5000,bottom:5100};}
 }
 let serial=0;
-async function renderFixture(urlText,{fail=false}={}){
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+const waitFor=async(fn)=>{for(let n=0;n<150;n++){if(fn())return;await tick();}throw new Error('fixture timed out');};
+async function renderFixture(urlText,{failAt=-1,duplicate=false,stale=false,fallback=false,malformed=false}={}){
  const area=new Element('section'),status=new Element('p'),account=new Element('div'),shell=new Element('div');
  area.dataset.community='public';
  area.querySelector=name=>({'[role="status"]':status,'.community-account':account,'.community-content':shell})[name];
- const location=new URL(urlText),replaced=[],calls=[];
- location.reload=()=>{replaced.push('reload')};
- const prior={document:globalThis.document,location:globalThis.location,history:globalThis.history,fetch:globalThis.fetch};
+ const location=new URL(urlText),calls=[],events=new Map();let observer=null,failOnce=failAt,request=0;
+ const prior={document:globalThis.document,location:globalThis.location,fetch:globalThis.fetch,IntersectionObserver:globalThis.IntersectionObserver,addEventListener:globalThis.addEventListener,removeEventListener:globalThis.removeEventListener,innerHeight:globalThis.innerHeight,requestAnimationFrame:globalThis.requestAnimationFrame};
  globalThis.document={querySelector:()=>area,createElement:tag=>new Element(tag)};
  globalThis.location=location;
- globalThis.history={state:null,replaceState(_state,_unused,path){replaced.push(path);}};
+ globalThis.addEventListener=(n,fn)=>events.set(n,fn);
+ globalThis.removeEventListener=(n,fn)=>{if(events.get(n)===fn)events.delete(n);};
+ globalThis.innerHeight=800;
+ globalThis.requestAnimationFrame=fn=>setImmediate(fn);
+ class FakeObserver{
+  constructor(fn){this.fn=fn;observer=this;this.active=false;}
+  observe(target){this.target=target;this.active=true;}
+  unobserve(){this.active=false;}
+  disconnect(){this.active=false;}
+  near(){this.fn([{target:this.target,isIntersecting:true}]);}
+  far(){this.fn([{target:this.target,isIntersecting:false}]);}
+ }
+ globalThis.IntersectionObserver=fallback?undefined:FakeObserver;
+ const items=Array.from({length:71},(_,i)=>({id:id(71-i),slug:'article-'+(71-i),title:'Fixture article '+(71-i),excerpt:'Summary',author_name:'Fixture Author',published_at:'2025-01-01 12:00:00'}));
+ const token=x=>x.published_at+'|'+x.id;
  globalThis.fetch=async(path)=>{
   calls.push(path);
   if(path.endsWith('/session'))return new Response('{"user":{"role":"member"}}');
-  if(fail)return new Response('{}',{status:503});
   const u=new URL(path,'https://vedzora.test'),n=Number(u.searchParams.get('page'));
-  const before=u.searchParams.get('before')||cutoff,total=before.startsWith('2024')?0:71,pages=Math.max(1,Math.ceil(total/15));
-  const count=Math.min(15,Math.max(0,total-(n-1)*15));
-  return new Response(JSON.stringify({page:n,total,totalPages:pages,pageSize:15,before,items:Array.from({length:count},(_,i)=>({id:'id-'+i,slug:'article-'+((n-1)*15+i+1),title:'Fixture article '+((n-1)*15+i+1),excerpt:'Summary',author_name:'Fixture Author',published_at:'2025-01-01'}))}));
+  const c=u.searchParams.get('cursor'), count=request++;
+  await tick();
+  if(count===failOnce){failOnce=-1;return new Response('{}',{status:503});}
+  if(n){
+   const total=u.searchParams.get('before')?.startsWith('2024')?0:71,pages=Math.max(1,Math.ceil(total/15));
+   return new Response(JSON.stringify({page:n,total,totalPages:pages,pageSize:15,before:u.searchParams.get('before')||cutoff,items:items.slice((n-1)*15,Math.min(n*15,total))}));
+  }
+  let start=c?items.findIndex(x=>token(x)===c)+1:0;
+  if(duplicate&&count===1)start=0;
+  const batch=items.slice(start,start+15);
+  const next=start+15<items.length?token(batch.at(-1)):null;
+  if(malformed&&count===1)return new Response(JSON.stringify({items:[{id:'bad',slug:'bad',title:'Bad'},{id:'bad2',slug:'invalid/slash',title:'Bad 2'}],next:null}));
+  return new Response(JSON.stringify({items:batch,next}));
  };
  try{
-  await import('./src/blog-ui.mjs?dom-fixture='+(++serial));
-  for(let i=0;i<50&&shell.children[0]?.getAttribute('aria-busy')!=='false';i++)await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(shell.children[0]?.getAttribute('aria-busy'),'false');
-  return {shell,status,replaced,calls,account};
- }finally{for(const [key,value] of Object.entries(prior)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
+  await import('./src/blog-ui.mjs?infinite-fixture='+(++serial));
+  await waitFor(()=>shell.children[0]?.getAttribute('aria-busy')==='false');
+  const [list,sentinel]=shell.children;
+  const [spinner,message,retry]=sentinel.children;
+  const near=()=>{if(fallback){sentinel.getBoundingClientRect=()=>({top:500,bottom:540});events.get('scroll')?.();}else observer?.near();};
+  const far=()=>observer?.far();
+  return {list,sentinel,spinner,message,retry,near,far,calls,status,account,events,
+    settle:()=>waitFor(()=>list.getAttribute('aria-busy')==='false'),
+    restore:()=>{for(const [key,value] of Object.entries(prior)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}};
+ }catch(e){for(const [key,value] of Object.entries(prior)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}throw e;}
 }
-test('actual listing module renders accessible numbered navigation, exact page cards and pinned history',async()=>{
- const out=await renderFixture('https://vedzora.test/blog/?page=2&category=python&before='+encodeURIComponent(cutoff));
- const [list,nav,retry,latest]=out.shell.children;
- assert.equal(list.children.length,15);assert.equal(list.children[0].children[0].children[0].getAttribute('href'),'/blog/index.html?post=article-16');
- assert.equal(nav.tagName,'nav');assert.equal(nav.getAttribute('aria-label'),'Article pages');assert.equal(nav.hidden,false);
- assert.equal(nav.children.length,7);assert.equal(nav.children[2].getAttribute('aria-current'),'page');
- assert.equal(nav.children[2].getAttribute('aria-label'),'Page 2');
- assert.equal(nav.children[3].getAttribute('href'),'/blog/?page=3&category=python&before=2025-01-03T00%3A00%3A00Z');
- assert.equal(out.status.textContent,'Showing 16–30 of 71 articles · Page 2 of 5');
- assert.equal(retry.hidden,true);assert.equal(latest.getAttribute('href'),'/blog/?category=python');
- const first=await renderFixture('https://vedzora.test/blog/');
- assert.equal(first.shell.children[1].children[0].getAttribute('aria-disabled'),'true');
- assert.deepEqual(first.replaced,['/blog/?page=1&before=2025-01-03T00%3A00%3A00Z']);
+test('actual public listing appends five batches of 71, no numbered controls, no duplicate concurrent loads',async()=>{
+ const out=await renderFixture('https://vedzora.test/blog/');
+ try{
+  assert.equal(out.list.children.length,15);assert.equal(out.sentinel.tagName,'div');assert.equal(out.retry.hidden,true);
+  out.far();await tick();assert.equal(out.calls.filter(x=>x.startsWith('/blog/api/posts')).length,1);
+  for(const expected of [30,45,60,71]){
+   out.near();out.near();out.near();assert.equal(out.list.getAttribute('aria-busy'),'true');assert.equal(out.spinner.hidden,false);
+   await out.settle();assert.equal(out.list.children.length,expected);
+  }
+  assert.equal(out.message.textContent,'You’re all caught up.');assert.equal(out.spinner.hidden,true);
+  const hrefs=out.list.children.map(x=>x.children[0].children[0].getAttribute('href'));
+  assert.equal(new Set(hrefs).size,71);assert.equal(hrefs[0],'/blog/index.html?post=article-71');assert.equal(hrefs.at(-1),'/blog/index.html?post=article-1');
+  out.near();await tick();assert.equal(out.calls.filter(x=>x.startsWith('/blog/api/posts')).length,5);
+ }finally{out.restore();}
 });
-test('actual listing module clamps stale deep link, handles empty and server error without pretending data loaded',async()=>{
- const stale=await renderFixture('https://vedzora.test/blog/?page=99&before='+encodeURIComponent(cutoff));
- assert.equal(stale.shell.children[0].children.length,11);
- assert.equal(stale.shell.children[1].children.at(-1).getAttribute('aria-disabled'),'true');
- assert.equal(stale.shell.children[1].children[5].getAttribute('aria-current'),'page');
- assert.equal(stale.calls.filter(x=>x.startsWith('/blog/api/posts')).length,2);
- assert.ok(stale.replaced[0].includes('page=5'));
- const empty=await renderFixture('https://vedzora.test/blog/?page=1&before=2024-01-01T00%3A00%3A00Z');
- assert.equal(empty.shell.children[0].children[0].textContent,'No articles published yet.');assert.equal(empty.shell.children[1].hidden,true);
- const failed=await renderFixture('https://vedzora.test/blog/',{fail:true});
- assert.equal(failed.shell.children[0].children.length,0);assert.equal(failed.shell.children[1].hidden,true);
- assert.equal(failed.shell.children[2].hidden,false);assert.equal(failed.status.textContent,'Could not load articles. Please try again.');
+test('failure preserves cards, retry resumes same cursor; no autocall on error',async()=>{
+ const out=await renderFixture('https://vedzora.test/blog/',{failAt:1});
+ try{
+  out.near();await out.settle();assert.equal(out.list.children.length,15);assert.equal(out.retry.hidden,false);assert.match(out.message.textContent,/Could not load/);
+  out.near();await tick();assert.equal(out.calls.filter(x=>x.startsWith('/blog/api/posts')).length,2);
+  out.retry.listeners.get('click')();await out.settle();assert.equal(out.list.children.length,30);assert.equal(out.retry.hidden,true);assert.equal(out.calls.at(-1),out.calls.at(-2));
+ }finally{out.restore();}
+});
+test('legacy link starts at requested article segment, continues via cursor and handles stale page',async()=>{
+ for(const [page,expected,after] of [[2,15,30],[99,11,11]]){
+  const out=await renderFixture('https://vedzora.test/blog/?page='+page+'&before='+encodeURIComponent(cutoff));
+  try{assert.equal(out.list.children.length,expected);out.near();await out.settle();assert.equal(out.list.children.length,after);assert.match(out.calls[1],/page=/);}
+  finally{out.restore();}
+ }
+});
+test('scroll fallback, duplicate and malformed response fail without append',async()=>{
+ for(const config of [{fallback:true},{duplicate:true},{malformed:true}]){
+  const out=await renderFixture('https://vedzora.test/blog/',config);
+  try{out.near();await waitFor(()=>out.calls.filter(x=>x.startsWith('/blog/api/posts')).length===2);if(config.fallback)out.sentinel.getBoundingClientRect=()=>({top:5000,bottom:5100});await out.settle();
+   assert.equal(out.list.children.length,config.fallback?30:15);assert.equal(out.retry.hidden,!!config.fallback);
+   if(config.fallback)out.events.get('pagehide')?.({persisted:false});
+  }finally{out.restore();}
+ }
+});
+test('pagehide disposes pending response without stale appended cards',async()=>{
+ const out=await renderFixture('https://vedzora.test/blog/');
+ try{out.near();out.events.get('pagehide')?.({persisted:false});await out.settle();assert.equal(out.list.children.length,15);}
+ finally{out.restore();}
 });
