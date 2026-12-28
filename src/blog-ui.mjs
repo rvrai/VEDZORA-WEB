@@ -56,7 +56,9 @@ async function initialize(area){
     if(!safeSlug(item?.slug)||!line(item.title,160))continue;
     const a=el('a',line(item.title,160),{href:'/blog/index.html?post='+encodeURIComponent(item.slug)});
     const li=el('li','',{class:'community-card'}),h=el('h2');
-    h.append(a); li.append(h,el('p',describe(item)),el('p',line(item.excerpt,500)));
+    h.append(a); li.append(h,el('p',describe(item),{class:'blog-card-meta'}));
+    const excerpt=line(item.preview||item.excerpt,550);
+    if(excerpt)li.append(el('p',excerpt,{class:'blog-card-preview'}));
     list.append(li);
    }
    if(!append&&!list.children.length) list.append(el('li','No articles published yet.'));
@@ -64,6 +66,7 @@ async function initialize(area){
   return;
  }
  status.textContent='Loading article…';
+ area.dataset.articleSlug=slug;
  try {
   const {post}=await api.post(slug);
   if(!safeId(post?.id)||!line(post.title,160)) throw new Error();
