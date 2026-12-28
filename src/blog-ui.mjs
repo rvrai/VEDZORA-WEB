@@ -1,4 +1,4 @@
-import {createBlogApi, safeSlug, safeId, threadComments, uploadLimits, sourcePhoto, approvedPhoto, validUpload, uploadAttachment} from './blog-api.mjs';
+import {createBlogApi, safeSlug, safeId, articlePage, articleSnapshot, articlePageLinks, articlePageHref, threadComments, uploadLimits, sourcePhoto, approvedPhoto, validUpload, uploadAttachment} from './blog-api.mjs';
 import {renderBlogDraft} from './blog-format.mjs';
 import {prepareBlogPhoto} from './blog-photo.mjs';
 import {createBlogAuthApi,mountBlogAuth} from './blog-auth-ui.mjs';
@@ -50,19 +50,7 @@ async function initialize(area){
  if(session.user) auth.append(el('a','Author workspace',{class:'textlink',href:'/blog/author/index.html'}));
  else if(session.available) auth.append(el('a','Sign in or create an account',{href:'/blog/author/index.html',class:'textlink'}));
  if(!slug){
-  const list=el('ul','',{class:'blog-index'});shell.append(list);
-  await pages(shell,status,api.posts,(object,append)=>{
-   for(const item of Array.isArray(object.items)?object.items:[]){
-    if(!safeSlug(item?.slug)||!line(item.title,160))continue;
-    const a=el('a',line(item.title,160),{href:'/blog/index.html?post='+encodeURIComponent(item.slug)});
-    const li=el('li','',{class:'community-card'}),h=el('h2');
-    h.append(a); li.append(h,el('p',describe(item),{class:'blog-card-meta'}));
-    const excerpt=line(item.preview||item.excerpt,550);
-    if(excerpt)li.append(el('p',excerpt,{class:'blog-card-preview'}));
-    list.append(li);
-   }
-   if(!append&&!list.children.length) list.append(el('li','No articles published yet.'));
-  },'articles');
+  await numberedArticles(shell,status,href);
   return;
  }
  status.textContent='Loading article…';
@@ -84,6 +72,75 @@ async function initialize(area){
   voting(shell,post,session);
   await discuss(shell,post,session);
  } catch(error) {if(serverSlug&&error?.status===404)shell.replaceChildren();status.textContent=error?.status===404?'Article not found.':'Article unavailable. Try again later.';shell.prepend(el('a','Browse the blog',{href:'/blog/index.html',class:'textlink'}));}
+}
+// Only the public article index uses numbered pages. Comments retain cursor loading.
+async function numberedArticles(parent,status,href){
+ const list=el('ul','',{class:'blog-index','aria-busy':'true','aria-label':'Articles'});
+ const nav=el('nav','',{class:'blog-pagination','aria-label':'Article pages'});
+ nav.hidden=true;parent.append(list,nav);
+ const requested=articlePage(href.searchParams.get('page'));
+ const snapshot=articleSnapshot(href.searchParams.get('before'));
+ const retry=el('button','Retry articles',{type:'button',class:'blog-button'});
+ retry.hidden=true;retry.addEventListener('click',()=>location.reload());parent.append(retry);
+ try{
+  let model=await api.postsPage(requested,snapshot).catch(error=>{
+   // The server clock is authoritative; recover a manually supplied future snapshot once.
+   if(snapshot&&error?.status===400)return api.postsPage(requested,null);
+   throw error;
+  });
+  const valid=(value)=>Array.isArray(value?.items)&&Number.isSafeInteger(value.page)&&value.page>0&&
+   Number.isSafeInteger(value.total)&&value.total>=0&&Number.isSafeInteger(value.totalPages)&&value.totalPages>=1&&
+   Number.isSafeInteger(value.pageSize)&&value.pageSize>=1&&value.pageSize<=30&&
+   value.totalPages===Math.max(1,Math.ceil(value.total/value.pageSize))&&articleSnapshot(value.before);
+  if(!valid(model)||model.page!==requested)throw new Error();
+  // An archived article may shrink the page count; safely clamp stale deep links once.
+  if(model.page>model.totalPages){
+   const last=model.totalPages;
+   model=await api.postsPage(last,model.before);
+   if(!valid(model)||model.page!==last||model.page>model.totalPages)throw new Error();
+  }
+  const {page,totalPages,total,pageSize,before}=model;
+  if(model.items.length!==Math.min(pageSize,Math.max(0,total-(page-1)*pageSize)))throw new Error();
+  const seen=new Set();
+  for(const item of model.items){
+   if(!safeSlug(item?.slug)||!line(item.title,160)||seen.has(item.slug))throw new Error();
+   seen.add(item.slug);
+   const a=el('a',line(item.title,160),{href:'/blog/index.html?post='+encodeURIComponent(item.slug)});
+   const li=el('li','',{class:'community-card'}),h=el('h2');
+   h.append(a);li.append(h,el('p',describe(item),{class:'blog-card-meta'}));
+   const excerpt=line(item.preview||item.excerpt,550);
+   if(excerpt)li.append(el('p',excerpt,{class:'blog-card-preview'}));
+   list.append(li);
+  }
+  if(!total)list.append(el('li','No articles published yet.'));
+  if(total){
+   const start=(page-1)*pageSize+1,end=start+model.items.length-1;
+   status.textContent='Showing '+start+'–'+end+' of '+total+' articles · Page '+page+' of '+totalPages;
+  }else status.textContent='';
+  const link=(label,target,aria,disabled=false)=>{
+   if(disabled)return el('span',label,{class:'blog-page-link','aria-disabled':'true','aria-label':aria});
+   if(target===page)return el('span',label,{class:'blog-page-link','aria-current':'page','aria-label':aria});
+   return el('a',label,{class:'blog-page-link',href:articlePageHref(href.href,target,before),'aria-label':aria});
+  };
+  nav.append(link('Previous',page-1,'Previous article page',page===1));
+  for(const number of articlePageLinks(page,totalPages)){
+   if(number===null)nav.append(el('span','…',{class:'blog-page-gap','aria-hidden':'true'}));
+   else nav.append(link(String(number),number,'Page '+number));
+  }
+  nav.append(link('Next',page+1,'Next article page',page===totalPages));
+  // Standard links retain browser history, open-in-new-tab, and shareable page URLs.
+  // Pin this history entry to the same cutoff; "Latest articles" starts a fresh view.
+  const stable=articlePageHref(href.href,page,before);
+  if(location.pathname+location.search!==stable)history.replaceState(history.state,'',stable);
+  nav.hidden=totalPages<=1;
+  if(totalPages>1||snapshot){
+   const latest=new URL(href.href);latest.searchParams.delete('page');latest.searchParams.delete('before');latest.searchParams.delete('post');latest.hash='';
+   parent.append(el('a','Latest articles',{class:'textlink blog-latest',href:latest.pathname+latest.search}));
+  }
+ }catch(error){
+  list.replaceChildren();nav.hidden=true;retry.hidden=false;
+  status.textContent=error?.status===429?line(error.message):'Could not load articles. Please try again.';
+ }finally{list.setAttribute('aria-busy','false');}
 }
 async function pages(parent,status,load,render,label){
  const more=el('button','Load more '+label,{type:'button',class:'blog-button'});
