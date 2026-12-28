@@ -143,3 +143,10 @@ let headers=fs.readFileSync(path.join(root,'src/_headers'),'utf8');
 if(apiOrigin)headers=headers.replace("connect-src 'self'","connect-src 'self' "+apiOrigin);
 if(config)headers=headers.replace("script-src 'self'","script-src 'self' https://challenges.cloudflare.com").replace('form-action','frame-src https://challenges.cloudflare.com; form-action');
 fs.writeFileSync(path.join(out,'_headers'),headers);
+
+// Owner-local FYERS Android callback. Static fallback never reads or forwards authorization values.
+if(pub){
+ for(const [source,target] of [['src/fyers/assetlinks.json','.well-known/assetlinks.json'],['src/fyers/callback.html','fyers/callback.html']]){
+  const file=path.join(out,target);fs.mkdirSync(path.dirname(file),{recursive:true});fs.copyFileSync(path.join(root,source),file);
+ }
+}
