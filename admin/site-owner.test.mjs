@@ -108,3 +108,22 @@ test('public messages are off until configured captcha and published enabled com
  r=await serveManagedPublic(query,env);assert.equal((await r.json()).items.length,1);
  r=await serveManagedPublic(f.request('/',{host:site}),env);assert.match(await r.text(),/Synthetic comment for test/);
 });
+
+
+test('production discovery text tracks published service routes, excludes private routes and skips previews',()=>{
+ const model=initialSiteContent();
+ model.services[0].title='Renamed [public] service';
+ model.services[0].description='A public description with <markup>.';
+ model.services[0].slug='new-service';
+ const page=renderManagedRoute(model,'/llms.txt',{production:true});
+ assert.equal(page.status,200);assert.equal(page.type,'text/plain');
+ assert.match(page.body,/^# Vedzora\n/);assert.match(page.body,/https:\/\/vedzora\.com\/services\/new-service\//);
+ assert.match(page.body,/Renamed public service/);assert.doesNotMatch(page.body,/\[public\]|<markup>|admin\.|\/owner|\/blog\/author|\/public\//);
+ assert.doesNotMatch(page.body,/\/services\/android\//);
+ assert.equal(renderManagedRoute(model,'/llms.txt',{production:false}),null);
+ const home=renderManagedRoute(model,'/',{production:true});
+ const matched=home.body.match(/<script type="application\/ld\+json">([^]*?)<\/script>/);
+ assert.ok(matched);const schema=JSON.parse(matched[1]);
+ assert.deepEqual(schema['@graph'].map(item=>item['@type']),['Organization','WebSite']);
+ assert.doesNotMatch(renderManagedRoute(model,'/',{production:false}).body,/application\/ld\+json/);
+});
