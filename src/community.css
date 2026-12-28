@@ -54,7 +54,7 @@
  max-width:62rem;padding-block:1rem 2rem;font-size:.75rem;line-height:1.65;min-width:0;
 }
 .subpage .sub.community[data-community=public] h1{
- font-size:1.125rem;line-height:1.35;letter-spacing:-.02em;max-width:none;text-wrap:initial;overflow-wrap:anywhere;
+ font-size:1rem;line-height:1.35;letter-spacing:-.02em;max-width:none;text-wrap:initial;overflow-wrap:anywhere;
 }
 .subpage .sub.community[data-community=public] :is(h2,h3){
  font-size:.875rem;line-height:1.45;letter-spacing:-.01em;text-wrap:initial;overflow-wrap:anywhere;
