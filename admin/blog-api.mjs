@@ -69,9 +69,14 @@ async function throttleIp(req,env){
 }
 const readOptionalIdentity=(req,env)=>identity(req,env,{readRate:true}).catch(e=>{if(e?.status===429)throw e;return null;});
 function authReady(env){return Boolean(env.BLOG_AUTH?.fetch&&env.BLOG_AUTH_ISSUER&&urlHttps(env.BLOG_AUTH_ISSUER)&&urlHttps(env.BLOG_SIGN_IN_URL));}
-function roleFor(verifiedEmail,env){
+function roleFor(verifiedEmail,env,req){
  const allow=(env.BLOG_OWNER_EMAILS??'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean);
- return allow.includes(verifiedEmail)?'admin':'member';
+ if(allow.includes(verifiedEmail))return 'admin';
+ // Staging public-blog moderation only; never enlarge the exact-one Owner Studio allowlist.
+ const extra=(typeof env.BLOG_ADDITIONAL_OWNER_EMAIL==='string'?env.BLOG_ADDITIONAL_OWNER_EMAIL:'').trim().toLowerCase();
+ const staged=env.BLOG_PUBLIC_ORIGIN==='https://staging.vedzora.com'&&env.BLOG_FIREBASE_PROJECT_ID==='vedzora-staging'&&
+   new URL(req.url).origin==='https://staging.vedzora.com';
+ return staged&&extra.length<=254&&/^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/.test(extra)&&verifiedEmail===extra?'admin':'member';
 }
 async function identity(req,env,{create=false,required=false,readRate=false}={}){
  if(!authReady(env)){
@@ -103,7 +108,7 @@ async function identity(req,env,{create=false,required=false,readRate=false}={})
   row=await get(env,'SELECT id,display_name,state FROM blog_accounts WHERE issuer=? AND subject=?',session.issuer,session.subject);
  }
  if(!row||row.state!=='active'){if(required)bad(403,'Account unavailable.');return null;}
- return {id:row.id,display_name:row.display_name,role:roleFor(email,env)};
+ return {id:row.id,display_name:row.display_name,role:roleFor(email,env,req)};
 }
 async function requestActor(req,env,useUploadLimit){
  if(!trustedOrigin(req,env))bad(403,'Invalid origin.');

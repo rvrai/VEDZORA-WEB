@@ -39,10 +39,10 @@ function harness(){
    }
   }
  };
- async function call(method,path,{actor,body,origin=method==='GET'?null:production,headers={},overrides={},attachments}={}){
+ async function call(method,path,{actor,body,origin=method==='GET'?null:production,headers={},overrides={},attachments,requestHost=host}={}){
   const hs={'CF-Connecting-IP':'203.0.113.8',...headers,...(actor?{Authorization:'Bearer '+actor}:{}),...(origin?{Origin:origin}:{})};
   if(body!==undefined)hs['Content-Type']='application/json';
-  const result=await serveBlog(new Request(host+'/blog/api'+path,{method,headers:hs,body:body===undefined?undefined:JSON.stringify(body)}),{...env,...overrides},{},{attachments});
+  const result=await serveBlog(new Request(requestHost+'/blog/api'+path,{method,headers:hs,body:body===undefined?undefined:JSON.stringify(body)}),{...env,...overrides},{},{attachments});
   const value=result.headers.get('Content-Type')?.includes('application/json')?await result.json():null;
   return {result,value,status:result.status};
  }
@@ -275,4 +275,26 @@ test('owner published-photo backfill: exact route, original bytes, audit, no art
  db.prepare("UPDATE blog_posts SET status='archived' WHERE id=?").run(other.id);
  assert.equal((await call('POST','/moderation/posts/'+other.id+'/cover-backfill/'+open2.value.attachment_id+'/complete','owner',{})).status,404);
  assert.equal((await call('POST','/moderation/posts/'+other.id+'/cover-backfill/'+open2.value.attachment_id+'/approve','owner',{})).status,404);
+});
+
+test('separate extra verified owner grants public moderation only on exact staging configuration and origin',async()=>{
+ const h=harness(),stage='https://staging.vedzora.com',s={BLOG_PUBLIC_ORIGIN:stage,BLOG_FIREBASE_PROJECT_ID:'vedzora-staging',BLOG_ADDITIONAL_OWNER_EMAIL:'Alice@EXAMPLE.TEST'};
+ const get=(actor,requestHost=stage,overrides=s,headers={})=>h.call('GET','/session',{actor,requestHost,overrides,headers});
+ assert.equal((await get('alice')).value.user.role,'admin');
+ assert.equal((await get('bob')).value.user.role,'member');
+ assert.equal((await get('owner')).value.user.role,'admin');
+ assert.equal((await get(null)).value.user,null);
+ assert.equal((await get('unverified')).value.user,null);
+ assert.equal((await get('replay')).value.user,null);
+ for(const overrides of [{...s,BLOG_PUBLIC_ORIGIN:production},{...s,BLOG_FIREBASE_PROJECT_ID:'vedzora'},{...s,BLOG_FIREBASE_PROJECT_ID:'vedzora-staging-other'},{...s,BLOG_ADDITIONAL_OWNER_EMAIL:''},{...s,BLOG_ADDITIONAL_OWNER_EMAIL:'alice@example.test,bob@example.test'},{...s,BLOG_ADDITIONAL_OWNER_EMAIL:'alice@example.test bob@example.test'}]){
+  assert.equal((await get('alice',stage,overrides)).value.user.role,'member');
+  assert.equal((await get('owner',stage,overrides)).value.user.role,'admin');
+ }
+ for(const target of [production,host,'https://admin-staging.vedzora.com','https://testing.vedzora.com','https://staging.vedzora.com.evil.test','http://staging.vedzora.com']){
+  assert.equal((await get('alice',target,s,{'X-Forwarded-Host':'staging.vedzora.com'})).value.user.role,'member');
+ }
+ assert.equal((await h.call('GET','/moderation/posts',{actor:'alice',requestHost:stage,overrides:s})).status,200);
+ assert.equal((await h.call('GET','/moderation/posts',{actor:'bob',requestHost:stage,overrides:s})).status,403);
+ assert.equal((await h.call('GET','/moderation/posts',{actor:'alice',requestHost:production,overrides:s})).status,403);
+ assert.equal(h.env.BLOG_OWNER_EMAILS,'owner@example.test');
 });

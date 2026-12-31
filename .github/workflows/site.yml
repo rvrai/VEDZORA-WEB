@@ -314,6 +314,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
           BLOG_FIREBASE_API_KEY: ${{ secrets.STAGING_FIREBASE_API_KEY }}
           BLOG_OWNER_EMAILS: ${{ secrets.STAGING_BLOG_OWNER_EMAILS }}
+          BLOG_ADDITIONAL_OWNER_EMAIL: ${{ secrets.STAGING_BLOG_ADDITIONAL_OWNER_EMAIL }}
         run: |
           test -n "$CLOUDFLARE_API_TOKEN"
           test -n "$CLOUDFLARE_ACCOUNT_ID"
@@ -323,7 +324,7 @@ jobs:
           secret_file="$(mktemp)"
           trap 'rm -f "$secret_file"' EXIT
           export STAGING_SECRET_FILE="$secret_file"
-          node -e 'require("node:fs").writeFileSync(process.env.STAGING_SECRET_FILE, JSON.stringify({BLOG_FIREBASE_API_KEY:process.env.BLOG_FIREBASE_API_KEY,BLOG_OWNER_EMAILS:process.env.BLOG_OWNER_EMAILS}),{mode:0o600})'
+          node -e 'const base=process.env.BLOG_OWNER_EMAILS, extra=(process.env.BLOG_ADDITIONAL_OWNER_EMAIL??"").trim(); if(!base?.trim()||extra.length>254||!/^[^\s,@]+@[^\s,@]+\.[^\s,@]+$/.test(extra))throw new Error("Invalid staging-only blog owner configuration"); require("node:fs").writeFileSync(process.env.STAGING_SECRET_FILE, JSON.stringify({BLOG_FIREBASE_API_KEY:process.env.BLOG_FIREBASE_API_KEY,BLOG_OWNER_EMAILS:base,BLOG_ADDITIONAL_OWNER_EMAIL:extra}),{mode:0o600})'
           npx --yes wrangler@4.176.2 deploy --config wrangler.community.staging.toml --secrets-file "$secret_file"
       - name: Verify staging homepage and unauthenticated gate
         run: |
