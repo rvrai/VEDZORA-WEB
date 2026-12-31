@@ -767,3 +767,41 @@ html[data-theme-wipe] .cursor-scout{display:none}
 .dock{border-radius:26px / 22px}
 @media(max-width:650px){.dock{border-radius:20px}}
 @media(max-width:360px){.dock{border-radius:18px}}
+
+/* Voluntary support: static, opt-in information only. Preserve the QR's quiet zone and contrast. */
+.support-section{
+ display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr);align-items:center;
+ gap:clamp(1.4rem,3vw,2.8rem);border-top:1px solid var(--line);
+ padding-top:clamp(1.8rem,4vw,3rem);margin-block:2rem clamp(2.75rem,5vw,4.5rem);
+}
+.support-intro,.support-details{min-width:0;overflow-wrap:anywhere}
+.support-intro h2{font-size:clamp(1.65rem,3vw,2.4rem);margin-bottom:.8rem}
+.support-intro>p:not(.eyebrow){max-width:34rem}
+.support-note{font-size:.88rem;line-height:1.5;color:var(--glass-muted);margin-top:.55rem}
+.support-card{
+ display:grid;grid-template-columns:minmax(0,180px) minmax(0,1fr);align-items:center;
+ gap:clamp(.9rem,2vw,1.35rem);padding:clamp(1rem,2.2vw,1.4rem);
+ border:1px solid var(--glass-border);border-radius:1rem;background:var(--glass-solid);
+ color:var(--glass-text);box-shadow:inset 0 1px var(--glass-edge),0 8px 26px var(--glass-shadow);
+}
+.support-qr{margin:0;min-width:0;display:grid;justify-items:center;gap:.45rem;text-align:center}
+.support-qr img{display:block;width:180px;max-width:100%;height:auto;aspect-ratio:1;background:#fff;image-rendering:pixelated}
+.support-qr figcaption{font-size:.8rem;color:var(--glass-muted)}
+.support-details h3{font-size:1.05rem;margin-bottom:.65rem;display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.support-region{font-size:.72rem;font-weight:650;color:var(--glass-muted);border:1px solid var(--glass-border);border-radius:999px;padding:.12rem .45rem}
+.support-details label,.support-recipient span{display:block;font-size:.78rem;color:var(--glass-muted);font-weight:650}
+.support-upi-id{
+ display:block;width:100%;min-width:0;min-height:44px;margin-top:.2rem;
+ padding:.4rem .55rem;border:1px solid var(--line);border-radius:.45rem;
+ background:var(--glass-input);color:var(--glass-text);font:inherit;font-size:.9rem;font-weight:680;
+}
+.support-recipient{margin-top:.65rem;color:var(--glass-text);font-size:.92rem}
+.support-recipient strong{display:block;line-height:1.4}
+.support-verify{margin-top:.65rem;color:var(--glass-muted);font-size:.84rem;line-height:1.45}
+@media(max-width:900px){
+ .support-section{grid-template-columns:minmax(0,1fr)}
+}
+@media(max-width:520px){
+ .support-card{grid-template-columns:minmax(0,1fr)}
+ .support-qr{justify-self:center}
+}

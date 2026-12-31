@@ -116,6 +116,26 @@ for f,p in parsed.items():
         assert target.is_file(),(f,url)
         if anchor: assert anchor in parsed[target].ids,(f,url)
 home = (root/'index.html').read_text()
+# Payment support is production homepage-only and contains no payment initiation or client script.
+support_qr=root/'assets/upi-support.png'
+assert (root/'sitemap.xml').is_file()==support_qr.is_file()
+if support_qr.is_file():
+    import hashlib
+    assert hashlib.sha256(support_qr.read_bytes()).hexdigest()=='37bd512bf84a1fbc176ff602880d4c29d88cf88873575aab83beb40623e840aa'
+    assert home.count('id="support"')==1 and home.count('id="support-heading"')==1
+    support=home.split('<section class="wrap support-section"',1)[1].split('</section>',1)[0]
+    assert 'Help Us Build New' in support and 'rvrai1998@oksbi' in support and 'RAJ VAIBHAV RAI' in support
+    assert 'Verify the recipient name in your UPI app before paying.' in support
+    assert 'src="/assets/upi-support.png"' in support and 'width="540" height="540"' in support
+    assert '<label for="support-upi-id">' in support and 'readonly' in support
+    assert not re.search(r'<(?:script|form|iframe|button|a)\b|upi://|\bam=',support,re.I)
+    assert home.index('id="support"')>home.index('<section class="wrap band">')
+    assert home.index('id="support"')<home.index('<footer class="footer">')
+else:
+    assert 'id="support"' not in home and 'rvrai1998@oksbi' not in home
+for page in pages:
+    if page!=root/'index.html':
+        assert 'id="support"' not in page.read_text() and 'rvrai1998@oksbi' not in page.read_text()
 assert home.count('<section class="wrap band">') == 1, 'Expected one project-enquiry CTA on the home page'
 css = (root/'studio.css').read_text()
 assert 'prefers-reduced-motion:no-preference' in css and 'prefers-reduced-motion:reduce' in css

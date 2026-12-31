@@ -2,6 +2,7 @@ import {petMarkup,companionToggle} from './src/pet-markup.mjs';
 import fs from 'node:fs';
 import {initialSiteContent} from './admin/site-content.mjs';
 import {renderManagedRoute,renderLlmsTxt} from './src/site-render.mjs';
+import {renderSupportSection} from './src/support-section.mjs';
 import {communityListing,communityAuthor} from './src/blog-templates.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -89,7 +90,7 @@ function write(route, realRoute,title,desc,html){const dest=path.join(out,route)
      if(sections.has(x.id))return sections.get(x.id).replace(/<h2>[^<]+<[/]h2>/,'<h2>'+esc(x.title)+'</h2>');
      return x.body?'<section class="wrap section"><h2>'+esc(x.title)+'</h2><p>'+esc(x.body)+'</p></section>':'';
    }).filter(Boolean);
-   html=arr[0]+chapters.map((section,i)=>chapterGraphic(i)+section).join('')+chapterGraphic(chapters.length)+end;
+   html=arr[0]+chapters.map((section,i)=>chapterGraphic(i)+section).join('')+chapterGraphic(chapters.length)+end+renderSupportSection(pub);
  }
  fs.writeFileSync(dest,layout(title+' | Vedzora',desc,realRoute,html));}
 write('index.html','/','Android, commerce and workflow software','Independent studio for Android development, commerce integrations, and workflow automation.',`<section class="hero"><div class="wrap hero-grid"><div class="hero-copy">${eyebrow('Independent software studio')}<h1 class="hero-title">${words(model.hero.title)} <em>${words(model.hero.accent)}</em></h1><p class="lede">${esc(model.hero.description)}</p><div class="actions"><a class="cta" href="/contact/index.html">Discuss a project <span class="magnetic-mark" aria-hidden="true">↗</span></a>${link(hasApproach?'/index.html#approach':'/services/index.html',hasApproach?'Explore our approach':'Explore services')}</div></div><div class="stage"><div class="circuit-viewport">${techArt}</div><div class="stage-caption"><span>DESIGN · BUILD · VERIFY</span><span>NOIDA, INDIA</span></div></div></div></section>
@@ -110,7 +111,8 @@ for(const f of ["service-finder.css","service-finder.mjs","pointer-motion.css","
 fs.writeFileSync(path.join(out,'service-index.json'),JSON.stringify(currentServices.map(s=>({id:s.slug,title:s.title,description:s.intro,terms:[s.tag,s.tools].join(' '),path:'/services/'+s.slug+'/'}))));
 fs.mkdirSync(path.join(out,'assets'),{recursive:true});
 fs.rmSync(path.join(out,'assets','vedzora-mark.svg'),{force:true});
-for(const f of fs.readdirSync(path.join(root,'src/assets')))fs.copyFileSync(path.join(root,'src/assets',f),path.join(out,'assets',f));
+if(!pub)fs.rmSync(path.join(out,'assets','upi-support.png'),{force:true});
+for(const f of fs.readdirSync(path.join(root,'src/assets')))if(pub||f!=='upi-support.png')fs.copyFileSync(path.join(root,'src/assets',f),path.join(out,'assets',f));
 fs.writeFileSync(path.join(out,'robots.txt'),pub?'User-agent: *\nAllow: /\nSitemap: https://vedzora.com/sitemap.xml\n':'User-agent: *\nDisallow: /\n');
 if(pub)fs.writeFileSync(path.join(out,'llms.txt'),renderLlmsTxt(currentServices,model.work??defaults.work));
 else fs.rmSync(path.join(out,'llms.txt'),{force:true});

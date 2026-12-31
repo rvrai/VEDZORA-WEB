@@ -3,6 +3,7 @@ import {communityListing,communityAuthor} from './blog-templates.mjs';
 import {renderBlogDraft} from './blog-format.mjs';
 import {html as esc} from '../content.mjs';
 import {validateSiteContent} from '../admin/site-content.mjs';
+import {renderSupportSection} from './support-section.mjs';
 // Pure renderer for published owner snapshots, shared with the static build.
 export function normalizeManagedRoute(path){
  if(typeof path!=='string'||!path.startsWith('/'))return null;
@@ -134,7 +135,7 @@ const workReel=(id)=>{
    else if(!['hero','services','experience','approach','testimonials','comments','cta'].includes(s.id)&&s.body)html='<section class="wrap section" id="custom-'+esc(s.id)+'">'+head+'<p>'+esc(s.body)+'</p></section>';
    if(html)sections.push(html);
   }
-  return full(model.pages.home,sections.map((s,i)=>i?chapterGraphic(i-1)+s:s).join(''));
+  return full(model.pages.home,sections.map((s,i)=>i?chapterGraphic(i-1)+s:s).join('')+renderSupportSection(pub));
  }
  if(route==='/services/')return full(model.pages.services.seo,intro(model.pages.services)+(currentServices.length?'<section class="wrap services section compact">'+listCards+'</section>':'')+endForPage);
  if(/^\/services\/[a-z][a-z0-9-]{0,35}\/$/.test(route)){

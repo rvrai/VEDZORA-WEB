@@ -190,6 +190,16 @@ The production public site has a verified community deployment and Owner Studio.
 - Owner Studio manages validated content and supported lists/order/visibility, not arbitrary scripts, page HTML, dependency installation, domain changes or production secrets. Video, arbitrary executable uploads and unrestricted file storage are not provided.
 - Earlier documents describing static-only or disabled-by-default rollout phases are historical implementation guidance. This README and the current gated workflow describe the current deployed application.
 
+## Help Us Build New
+
+If Vedzora's public engineering notes and tools have been useful, you can voluntarily support independent development. Public access does not depend on payment.
+
+<a href="https://vedzora.com/#support"><img src="src/assets/upi-support.png" width="180" height="180" alt="UPI payment QR for voluntary support" /></a>
+
+**UPI (India):** `rvrai1998@oksbi` · **Recipient:** RAJ VAIBHAV RAI
+
+Choose any amount and verify the recipient name in your UPI app before paying. [Support page](https://vedzora.com/#support).
+
 ## License & author
 
 Released under the [MIT License](LICENSE), copyright © 2026 Raj Vaibhav Rai. Retain the copyright and license notice as required by the license. Vedzora's branding and third-party services remain subject to their applicable rights and terms.
