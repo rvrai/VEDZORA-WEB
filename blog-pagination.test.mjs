@@ -249,7 +249,7 @@ test('public covers are deterministic approved still WebP only; one bounded quer
 
 test('actual article hero route exposes approved authored alt and filename caption once, excludes unapproved attachments',async()=>{
  const area=new Element('section'),status=new Element('p'),account=new Element('div'),shell=new Element('div'),heading=new Element('h1'),lede=new Element('p'),article=new Element('article');
- area.dataset.community='public';area.dataset.articleSlug='fixture-post';shell.append(article);
+ area.dataset.community='public';area.dataset.articleSlug='fixture-post';shell.append(article);area.append(heading,lede,account,status,shell);heading.before=(...nodes)=>area.children.splice(area.children.indexOf(heading),0,...nodes);
  area.querySelector=name=>({'[role="status"]':status,'.community-account':account,'.community-content':shell,'h1':heading,'.lede':lede})[name];
  shell.querySelector=name=>name==='.blog-post-body'?article:null;
  const prior={document:globalThis.document,location:globalThis.location,fetch:globalThis.fetch};
@@ -262,14 +262,14 @@ test('actual article hero route exposes approved authored alt and filename capti
  ]}}));
  try{
   await import('./src/blog-ui.mjs?hero-fixture='+(++serial));await waitFor(()=>shell.children.length>=3);
-  assert.equal(heading.textContent,'Fixture post');assert.equal(article.children[0].tagName,'figure');
-  const [frame,caption]=article.children[0].children,img=frame.children[1];
+  assert.equal(heading.textContent,'Fixture post');const hero=area.children[0];assert.equal(hero.tagName,'figure');assert.equal(area.children[1],heading);
+  const [frame,caption]=hero.children,img=frame.children[1];
   assert.equal(img.getAttribute('src'),'/blog/api/attachments/'+id(203));assert.equal(img.getAttribute('alt'),'Three boxes connected in order');
   assert.equal(img.getAttribute('loading'),'eager');assert.match(caption.textContent,/diagram.webp.*Three boxes connected in order/);
-  const attachments=article.children[1];assert.equal(attachments.children.length,1);
+  const attachments=article.children[0];assert.equal(attachments.children.length,1);
   assert.equal(attachments.children[0].children[0].getAttribute('src'),'/blog/api/attachments/'+id(204));
   assert.match(attachments.children[0].children[1].textContent,/second.webp.*Image description not supplied/);
-  const stringify=JSON.stringify(article);assert(!stringify.includes('pending.webp'));assert(!stringify.includes('private text'));
+  const stringify=JSON.stringify(area);assert(!stringify.includes('pending.webp'));assert(!stringify.includes('private text'));
  }finally{for(const [key,value] of Object.entries(prior)){if(value===undefined)delete globalThis[key];else globalThis[key]=value;}}
 });
 
@@ -283,4 +283,41 @@ test('authorized upload client forwards exact optional authored description only
  await assert.rejects(uploadAttachment(mock,id(71),f,false,()=>{},'bad'),e=>e.status===400);
  await assert.rejects(uploadAttachment(mock,id(71),f,true,()=>{},'a'.repeat(301)),e=>e.status===400);
  assert.equal(seen.length,2);
+});
+
+async function detailHeroFixture({ssr=false,approved=true}={}) {
+ const area=new Element('section'),heading=new Element('h1'),lede=new Element('p'),account=new Element('div'),status=new Element('p'),shell=new Element('div');
+ const serverArticle=new Element('article');if(ssr)shell.append(serverArticle);
+ area.append(heading,lede,account,status,shell);
+ heading.before=(...nodes)=>area.children.splice(area.children.indexOf(heading),0,...nodes);
+ area.dataset.community='public';if(ssr)area.dataset.articleSlug='detail-fixture';
+ area.querySelector=name=>({'[role="status"]':status,'h1':heading,'.lede':lede,'.community-account':account,'.community-content':shell})[name]??null;
+ shell.querySelector=name=>name==='.blog-post-body'&&ssr?serverArticle:null;
+ const prior={document:globalThis.document,location:globalThis.location,fetch:globalThis.fetch};
+ globalThis.document={querySelector:()=>area,createElement:tag=>new Element(tag),activeElement:null};
+ globalThis.location=new URL(ssr?'https://vedzora.test/blog/posts/detail-fixture/':'https://vedzora.test/blog/index.html?post=detail-fixture');
+ const cover={id:id(901),name:'Test cover.webp',status:approved?'approved':'pending',photo:true,mime:'image/webp',alt_text:'Circle and square illustration'};
+ const post={id:id(900),slug:'detail-fixture',title:'Exact article title',body:'Exact article body',published_at:'2025-01-01 12:00:00',attachments:[cover]};
+ globalThis.fetch=async(path)=>{
+  if(path.endsWith('/session'))return Response.json({user:null});
+  if(path.includes('/comments'))return Response.json({items:[],next:null});
+  if(path.endsWith('/posts/detail-fixture'))return Response.json({post});
+  throw Error('Unexpected request '+path);
+ };
+ try {
+  await import('./src/blog-ui.mjs?detail-hero-fixture='+(++serial));
+  await waitFor(()=>heading.textContent==='Exact article title'&&shell.children.some(x=>x.getAttribute('class')==='blog-discussion'));
+  const hero=area.children.find(x=>x.getAttribute('class')==='blog-hero-figure');
+  assert.ok(hero,'detail cover or placeholder is in header');
+  assert.equal(area.children.indexOf(hero)+1,area.children.indexOf(heading),'visual precedes H1 in DOM, not only body');
+  const frame=hero.children[0];
+  if(approved){assert.equal(frame.children[1].tagName,'img');assert.equal(frame.children[1].getAttribute('src'),'/blog/api/attachments/'+id(901));assert.equal(frame.children[1].getAttribute('alt'),'Circle and square illustration');}
+  else {assert.equal(frame.children.length,1);assert.equal(frame.children[0].textContent,'Article visual unavailable');}
+  const article=ssr?serverArticle:shell.children.find(x=>x.getAttribute('class')==='blog-post-body');
+  assert.ok(article);assert.match(article.innerHTML,/Exact article body/);
+  assert.equal(article.children.filter(x=>x.getAttribute('class')==='blog-hero-figure').length,0,'no duplicate hero in article body');
+ }finally{for(const [key,v] of Object.entries(prior)){if(v===undefined)delete globalThis[key];else globalThis[key]=v;}}
+}
+test('actual detail rendering: approved cover above H1 for static and SSR routes, placeholder also above H1',async()=>{
+ for(const ssr of [false,true])for(const approved of [false,true])await detailHeroFixture({ssr,approved});
 });

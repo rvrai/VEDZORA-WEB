@@ -91,7 +91,8 @@ async function initialize(area){
   if(!article)throw new Error();
   fillMarkup(article,post.body);
   const cover=(Array.isArray(post.attachments)?post.attachments:[]).find(item=>item?.status==='approved'&&item.photo===true&&item.mime==='image/webp'&&coverId(item.id));
-  article.prepend(visual(cover,{hero:true,eager:true}));
+  const hero=visual(cover,{hero:true,eager:true});
+  if(heading)heading.before(hero);else article.prepend(hero);
   attachments(article,(Array.isArray(post.attachments)?post.attachments:[]).filter(item=>item.id!==cover?.id));
   if(!serverSlug)shell.append(back,article);
   voting(shell,post,session);
