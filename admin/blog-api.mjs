@@ -160,6 +160,15 @@ function page(rows,limit,dateKey){
  return {items,next:rows.length>limit&&last?last[dateKey]+'|'+last.id:null};
 }
 const disabledAttachments={enabled:false,allowed_types:[],allowed_extensions:[],max_bytes:0,max_files:0,photo_max_bytes:0,photo_max_files:0};
+async function addCovers(attachments,env,items){
+ if(!attachments?.covers||!items.length)return items;
+ let rows;try{rows=await attachments.covers(env,items.map(item=>item.id));}catch{return items;}
+ const byPost=new Map((Array.isArray(rows)?rows:[]).map(cover=>[cover.post_id,cover]));
+ return items.map(item=>{
+  const cover=byPost.get(item.id);
+  return cover&&typeof cover.id==='string'&&uuid.test(cover.id)?{...item,cover:{id:cover.id, ...(typeof cover.alt_text==='string'?{alt_text:cover.alt_text}:{})}}:item;
+ });
+}
 async function addAttachments(attachments,env,post,actor,visibility){
  if(!attachments?.list)return {...post,attachments:[]};
  const items=await attachments.list(env,post.id,{actor,visibility});
@@ -221,12 +230,13 @@ async function readRoute(req,env,ctx,attachments,path,url){
    const total=Number(countResult.results?.[0]?.total);
    if(!Number.isSafeInteger(total)||total<0||!Array.isArray(rowResult.results))bad(503,'Blog is temporarily unavailable.');
    const items=rowResult.results.map(({preview_source,...row})=>({...row,preview:listingPreview(row.excerpt,preview_source)}));
-   return json({items,page:number,total,totalPages:Math.max(1,Math.ceil(total/limit)),pageSize:limit,before});
+   return json({items:await addCovers(attachments,env,items),page:number,total,totalPages:Math.max(1,Math.ceil(total/limit)),pageSize:limit,before});
   }
   const {limit,cursor}=pagination(url);
   const rows=await list(env,`SELECT ${publicPostCols},substr(p.body,1,2200) AS preview_source FROM blog_posts p JOIN blog_accounts a ON a.id=p.author_id WHERE p.status='published'
    ${cursor?'AND (p.published_at<? OR (p.published_at=? AND p.id<?))':''} ORDER BY p.published_at DESC,p.id DESC LIMIT ?`,...(cursor?[cursor[0],cursor[0],cursor[1]]:[]),limit+1);
-  return json(page(rows.map(({preview_source,...row})=>({...row,preview:listingPreview(row.excerpt,preview_source)})),limit,'published_at'));
+  const result=page(rows.map(({preview_source,...row})=>({...row,preview:listingPreview(row.excerpt,preview_source)})),limit,'published_at');
+  return json({...result,items:await addCovers(attachments,env,result.items)});
  }
  let m=path.match(/^\/posts\/([^/]+)\/comments$/);
  if(m){
@@ -282,7 +292,8 @@ async function readRoute(req,env,ctx,attachments,path,url){
 async function changeRoute(req,env,ctx,attachments,path){
  const method=req.method;
  const isUpload=(method==='POST'||method==='PUT')&&/^\/drafts\/[0-9a-f-]{36}\/attachments(?:\/[0-9a-f-]{36}\/(?:parts\/\d{1,4}|complete))?$/i.test(path);
- const actor=await requestActor(req,env,isUpload);
+ const backfillUpload=(method==='POST'||method==='PUT')&&/^\/moderation\/posts\/[0-9a-f-]{36}\/cover-backfill(?:\/[0-9a-f-]{36}\/(?:parts\/0|complete))?$/i.test(path);
+ const actor=await requestActor(req,env,isUpload||backfillUpload);
  if(path==='/drafts'&&method==='POST'){
   const d=await input(req),id=crypto.randomUUID(),title=field(d.title,1,160,'Title'),body=field(d.body,1,100000,'Body');
   const excerpt=own(d,'excerpt')?field(d.excerpt,0,320,'Excerpt'):'';
@@ -373,6 +384,15 @@ async function changeRoute(req,env,ctx,attachments,path){
   if(part!==undefined&&!/^\d{1,4}$/.test(part))bad(400,'Invalid upload part.');
   const draft=await ownPost(env,postId,actor,true);
   return attachments.handle(req,env,ctx,{kind,postId,attachmentId,part:part===undefined?undefined:Number(part),actor,draft});
+ }
+ m=path.match(/^\/moderation\/posts\/([^/]+)\/cover-backfill(?:\/([^/]+)\/(parts\/0|complete|approve))?$/);
+ if(m&&attachments?.handle){
+  if(actor.role!=='admin')bad(403,'Owner access required.');
+  const [,postId,attachmentId,action]=m;
+  requireId(postId);if(attachmentId)requireId(attachmentId);
+  const kind=!action&&method==='POST'?'backfill-start':action==='parts/0'&&method==='PUT'?'backfill-part':action==='complete'&&method==='POST'?'backfill-complete':action==='approve'&&method==='POST'?'backfill-approve':null;
+  if(!kind)bad(404,'Not found.');
+  return attachments.handle(req,env,ctx,{kind,postId,attachmentId,part:0,actor});
  }
  m=path.match(/^\/moderation\/(posts|comments|attachments)\/([^/]+)$/);
  if(m&&['PATCH','POST'].includes(method)){

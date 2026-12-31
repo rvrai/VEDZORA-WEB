@@ -24,13 +24,36 @@ function readDate(value){
 function describe(post){return [line(post.author_name,80),readDate(post.published_at)].filter(Boolean).join(' · ');}
 function statusAt(parent){const node=el('p','',{role:'status',class:'community-status'});parent.append(node);return node;}
 function fillMarkup(node,body){node.innerHTML=renderBlogDraft(line(body,100000));}
+const coverId=value=>typeof value==='string'&&/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(value)?value:null;
+const authoredAlt=value=>typeof value==='string'&&value.length<=300&&!/[\u0000-\u001f\u007f]/u.test(value)?value.trim():'';
+function visual(cover,{hero=false,eager=false}={}){
+ const frame=el('div','',{class:'blog-visual'+(hero?' blog-visual-hero':'')});
+ const placeholder=el('span','Article visual unavailable',{class:'blog-visual-placeholder'});
+ frame.append(placeholder);
+ const approved=coverId(cover?.id);
+ if(approved){
+  // Authored descriptions are separate from file names. Legacy photos have no
+  // invented alt; the article heading and explicit missing-description label remain.
+  // Never accept a URL from JSON; generate the existing same-origin media route.
+  const img=el('img','',{class:'blog-cover-image',src:'/blog/api/attachments/'+encodeURIComponent(approved),alt:authoredAlt(cover.alt_text),loading:eager?'eager':'lazy',decoding:'async',width:'800',height:'450'});
+  placeholder.hidden=true;img.addEventListener('error',()=>{img.hidden=true;placeholder.hidden=false;},{once:true});
+  frame.append(img);
+ }
+ if(hero){
+  const figure=el('figure','',{class:'blog-hero-figure'});figure.append(frame);
+  if(approved){const label=line(cover.name,150)||'Image attachment';const desc=authoredAlt(cover.alt_text);figure.append(el('figcaption',label+(desc?' — '+desc:' — Image description not supplied'),{class:'blog-visual-caption'}));}
+  return figure;
+ }
+ if(approved&&!authoredAlt(cover.alt_text))frame.append(el('span','Image description not supplied',{class:'blog-visual-legacy'}));
+ return frame;
+}
 function attachments(out,items){
- const valid=(Array.isArray(items)?items:[]).slice(0,20).filter(object=>safeId(object?.id)&&line(object.name,150));
+ const valid=(Array.isArray(items)?items:[]).slice(0,20).filter(object=>object?.status==='approved'&&safeId(object.id)&&line(object.name,150));
  if(!valid.length) return;
  const list=el('ul','',{class:'blog-attachments'});
  for(const item of valid){
   const li=el('li'),href='/blog/api/attachments/'+encodeURIComponent(item.id);
-  if(item.photo===true&&item.mime==='image/webp') li.append(el('img','',{src:href,alt:line(item.name,150),loading:'lazy',decoding:'async'}));
+  if(item.photo===true&&item.mime==='image/webp') li.append(el('img','',{src:href,alt:authoredAlt(item.alt_text),loading:'lazy',decoding:'async'}),el('p',line(item.name,150)+(authoredAlt(item.alt_text)?'':' — Image description not supplied'),{class:'blog-visual-caption'}));
   else li.append(el('a',line(item.name,150),{href,download:''}));
   list.append(li);
  }
@@ -67,7 +90,10 @@ async function initialize(area){
   const article=serverSlug?shell.querySelector('.blog-post-body'):el('article','',{class:'blog-post-body'});
   if(!article)throw new Error();
   fillMarkup(article,post.body);
-  attachments(article,post.attachments);
+  const cover=(Array.isArray(post.attachments)?post.attachments:[]).find(item=>item?.status==='approved'&&item.photo===true&&item.mime==='image/webp'&&coverId(item.id));
+  const hero=visual(cover,{hero:true,eager:true});
+  if(heading)heading.before(hero);else article.prepend(hero);
+  attachments(article,(Array.isArray(post.attachments)?post.attachments:[]).filter(item=>item.id!==cover?.id));
   if(!serverSlug)shell.append(back,article);
   voting(shell,post,session);
   await discuss(shell,post,session);
@@ -139,9 +165,10 @@ async function infiniteArticles(parent,status,href){
     ids.add(item.id);
     const a=el('a',line(item.title,160),{href:'/blog/index.html?post='+encodeURIComponent(item.slug)});
     const li=el('li','',{class:'community-card'}),h=el('h2');
-    h.append(a);li.append(h,el('p',describe(item),{class:'blog-card-meta'}));
+    h.append(a);li.append(visual(item.cover,{eager:seen.size+batch.length<1}),h);
     const excerpt=line(item.preview||item.excerpt,550);
     if(excerpt)li.append(el('p',excerpt,{class:'blog-card-preview'}));
+    li.append(el('p',describe(item),{class:'blog-card-meta'}));
     batch.push(li);
    }
    // Reject an advancing-but-duplicate-only response instead of spinning forever.
@@ -305,6 +332,7 @@ async function authors(area,status,session){
  const photoCard=uploadZone.querySelector('.author-photo');
  const generalCard=uploadZone.querySelector('.author-attachment');
  const photo=uploadZone.querySelector('#draft-photo'), file=uploadZone.querySelector('#draft-attachment');
+ const photoAlt=uploadZone.querySelector('#draft-photo-alt');
  const photoButton=uploadZone.querySelector('#upload-photo'), fileButton=uploadZone.querySelector('#upload-attachment');
  const uploadStatus=uploadZone.querySelector('[role="status"]');
  const uploadItems=uploadZone.querySelector('#draft-attachments');
@@ -336,10 +364,12 @@ async function authors(area,status,session){
   const photoCount=(current?.attachments||[]).filter(a=>a.photo===true||a.photo===1).length;
   const photoLimit=limits?.photoMaxFiles||0,generalLimit=limits?.maxFiles||0;
   photo.disabled=photoButton.disabled=busy||photoCard.hidden||photoCount>=photoLimit;
+  if(photoAlt)photoAlt.disabled=photo.disabled;
   file.disabled=fileButton.disabled=busy||generalCard.hidden||count>=generalLimit;
-  uploadItems.replaceChildren(...(current?.attachments||[]).slice(0,20).filter(x=>line(x?.name,150)).map(x=>el('li',line(x.name,150))));
+  uploadItems.replaceChildren(...(current?.attachments||[]).slice(0,20).filter(x=>line(x?.name,150)).map(x=>el('li',line(x.name,150)+(x.photo===true?' — '+(authoredAlt(x.alt_text)||'Image description not supplied'):''))));
  }
  function externalSet(post){
+  if(current?.id!==post?.id){photo.value='';file.value='';if(photoAlt)photoAlt.value='';}
   current=post;
   title.value=line(post?.title,160);excerpt.value=line(post?.excerpt,500);body.value=line(post?.body,100000);
   body.dispatchEvent(new Event('input',{bubbles:true}));dirty=false;
@@ -403,11 +433,13 @@ async function authors(area,status,session){
  });
  async function upload(input,isPhoto){
   const raw=input.files?.[0];
+  const alt=isPhoto&&photoAlt?photoAlt.value.trim():null;
   if(!raw||!limits||busy||!safeId(current?.id)||stateOf(current)!=='draft')return;
   if(!isPhoto&&(!limits.admin||raw.type.startsWith('image/')||!validUpload(raw,limits))){
    uploadStatus.textContent='Choose a permitted file within your attachment limit. Use the photo picker for images.';return;
   }
   if(isPhoto&&!sourcePhoto(raw)){uploadStatus.textContent='Choose a JPG, PNG or WebP photo under 30 MB.';return;}
+  if(alt&&(alt.length>300||/[\u0000-\u001f\u007f]/u.test(alt))){uploadStatus.textContent='Use a plain photo description of up to 300 characters.';return;}
   busy=true;showFields();
   uploadStatus.textContent=isPhoto?'Optimizing photo…':'Starting upload…';
   try{
@@ -419,11 +451,11 @@ async function authors(area,status,session){
    }
    const result=await uploadAttachment(api,current.id,selected,isPhoto,(sent,total)=>{
     uploadStatus.textContent=sent===total?'Finalizing upload…':'Uploading: '+Math.floor(sent/total*100)+'% confirmed.';
-   });
+   },alt||null);
    if(!safeId(result?.attachment?.id))throw new Error('The completed upload could not be verified.');
    current={...current,attachments:[...(current.attachments||[]),result.attachment]};
    uploadStatus.textContent=isPhoto?'Optimized photo attached.':'Attachment added.';
-   input.value='';
+   input.value='';if(isPhoto&&photoAlt)photoAlt.value='';
   }catch(error){uploadStatus.textContent=line(error.message)||'Upload failed. Try again.';}
   finally{busy=false;showFields();}
  }

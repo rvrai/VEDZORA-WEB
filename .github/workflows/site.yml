@@ -38,6 +38,9 @@ jobs:
           node-version: '22'
       - run: node --check build.mjs && node --check src/studio.js
       - run: node --test admin/worker.test.mjs motion.test.mjs motion-v2.test.mjs service-finder.test.mjs pointer-motion.test.mjs blog-ui.test.mjs blog-format.test.mjs blog-photo.test.mjs admin/blog-api.test.mjs admin/blog-uploads.test.mjs admin/blog-attachments.test.mjs admin/blog-email-auth.test.mjs admin/site-owner.test.mjs
+      - name: Verify production owner cover and article layout
+        if: github.ref == 'refs/heads/production'
+        run: node --test blog-backfill-ui.test.mjs blog-pagination.test.mjs
       - run: node build.mjs && python3 check.py
       - name: Verify opt-in community site without enabling production
         run: VEDZORA_BLOG_COMMUNITY=1 node build.mjs && python3 check.py
@@ -152,7 +155,13 @@ jobs:
           test "$PRODUCTION_D1_DATABASE_ID" = "55805366-08b0-4f83-a5d3-97f4b7a00a41"
           test "$PRODUCTION_KV_NAMESPACE_ID" = "a8eb7d3faee34e74a8f8b27af4f69c74"
           test "$PRODUCTION_FIREBASE_PROJECT_ID" = "vedzora"
-          [[ "$PRODUCTION_SCHEMA_VERSION" = "0008" || "$PRODUCTION_SCHEMA_VERSION" = "0009" ]]
+          [[ "$PRODUCTION_SCHEMA_VERSION" = "0008" || "$PRODUCTION_SCHEMA_VERSION" = "0009" || "$PRODUCTION_SCHEMA_VERSION" = "0010" || "$PRODUCTION_SCHEMA_VERSION" = "0011" ]]
+          if test -f admin/migrations/0011_blog_cover_backfill_guard.sql; then
+            test -f admin/migrations/0010_blog_photo_alt.sql
+            test "$PRODUCTION_SCHEMA_VERSION" = "0011"
+          elif test -f admin/migrations/0010_blog_photo_alt.sql; then
+            [[ "$PRODUCTION_SCHEMA_VERSION" = "0010" || "$PRODUCTION_SCHEMA_VERSION" = "0011" ]]
+          fi
           python3 - <<'PY'
           import os
           from pathlib import Path
