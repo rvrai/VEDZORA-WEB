@@ -6,11 +6,12 @@ BASE = 'run_worker_first = ["/blog/api/*", "/blog/auth/*", "/owner", "/owner/*",
 ACTIVE = 'run_worker_first = ["/", "/index.html", "/services", "/services/*", "/work", "/work/*", "/contact", "/contact/*", "/blog", "/blog/*", "/sitemap.xml", "/service-index.json", "/owner", "/owner/*", "/owner-assets/*", "/public/*", "/robots.txt"]'
 
 def configure(text, environment, ready, version):
-    if environment not in HOSTS or ready not in ("", "false", "true") or version not in ("0008", "0009"):
+    allowed = ("0008", "0009", "0010", "0011") if environment == "staging" else ("0008", "0009")
+    if environment not in HOSTS or ready not in ("", "false", "true") or version not in allowed:
         raise ValueError("Invalid owner configuration")
     if ready != "true":
         return text
-    if version != "0009":
+    if version not in (("0009", "0010", "0011") if environment == "staging" else ("0009",)):
         raise ValueError("Apply and attest migration 0009 before enabling owner studio")
     replacements = {
         BASE: ACTIVE,

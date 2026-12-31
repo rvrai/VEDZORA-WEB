@@ -10,7 +10,9 @@ const author={id:owner,role:'member'},moderator={id:admin,role:'admin'};
 function fixture(){
  const db=new DatabaseSync(':memory:');
  db.exec("CREATE TABLE blog_posts(id TEXT PRIMARY KEY,author_id TEXT NOT NULL,status TEXT NOT NULL); CREATE TABLE blog_accounts(id TEXT PRIMARY KEY);");
- db.exec(readFileSync(new URL('./migrations/0003_blog_attachments.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('./migrations/0007_blog_upload_request_key.sql',import.meta.url),'utf8'));
+ const schema=readFileSync(new URL('./migrations/0002_blog.sql',import.meta.url),'utf8');
+ db.exec(schema.match(/CREATE TABLE IF NOT EXISTS blog_audit \([\s\S]*?\n\);/)[0]);
+ db.exec(readFileSync(new URL('./migrations/0003_blog_attachments.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('./migrations/0007_blog_upload_request_key.sql',import.meta.url),'utf8'));db.exec(readFileSync(new URL('./migrations/0010_blog_photo_alt.sql',import.meta.url),'utf8'));
  db.prepare('INSERT INTO blog_posts VALUES(?,?,?)').run(id,owner,'draft');
  for(const who of [owner,admin])db.prepare('INSERT INTO blog_accounts VALUES(?)').run(who);
  const objects=new Map();
@@ -28,7 +30,7 @@ const request = (value, raw=false) => new Request('https://vedzora.test/',{metho
 const p=(kind,actor,extra={})=>({kind,actor,postId:id,...extra});
 test('actual WebP passes but bytes never become public before both moderation and publication',async()=>{
  const {env,db}=fixture();
- const open=await adapter.handle(request({name:'demo.webp',mime:'image/webp',size:photo.length,photo:true,request_key:crypto.randomUUID()}),env,null,p('start',author));
+ const open=await adapter.handle(request({name:'demo.webp',mime:'image/webp',size:photo.length,photo:true,request_key:crypto.randomUUID(),alt_text:'Three boxes connected in order'}),env,null,p('start',author));
  assert.equal(open.status,201,await open.clone().text());
  const {attachment_id:aid}=await open.json();
  const params={attachmentId:aid,part:0};
@@ -42,7 +44,7 @@ test('actual WebP passes but bytes never become public before both moderation an
  const dl=await adapter.handle(request({},false),env,null,p('download',null,params));
  assert.equal(dl.status,200);assert.equal(dl.headers.get('content-type'),'image/webp');
  assert.deepEqual(Buffer.from(await dl.arrayBuffer()),photo);
- assert.equal((await adapter.list(env,id,{visibility:'public'})).length,1);
+ assert.equal((await adapter.list(env,id,{visibility:'public'})).length,1);assert.equal((await adapter.list(env,id,{visibility:'public'}))[0].alt_text,'Three boxes connected in order');
  assert.equal((await adapter.handle(request({status:'removed'}),env,null,p('moderate',moderator,params))).status,200);
  assert.equal((await adapter.handle(request({},false),env,null,p('download',null,params))).status,404);
 });
@@ -86,4 +88,21 @@ test('owner can complete a full decimal 100 MB file in 20 bounded parts',async()
  const finish=await adapter.handle(request({}),env,null,p('complete',moderator,{attachmentId}));
  assert.equal(finish.status,200);assert.equal((await finish.json()).attachment.size,100_000_000);
  assert.equal((await adapter.handle(request({name:'too-large.txt',mime:'text/plain',size:100_000_001,photo:false,request_key:crypto.randomUUID()}),env,null,p('start',moderator))).status,413);
+});
+
+test('optional authored alt is bounded, stored only on photos, protected until publication approval and immutable per reservation key',async()=>{
+ const {env,db}=fixture(),base={name:'diagram.webp',mime:'image/webp',size:photo.length,photo:true,request_key:crypto.randomUUID()};
+ const start=(data,actor=author)=>adapter.handle(request(data),env,null,p('start',actor));
+ for(const alt of [42,'a'.repeat(301),'line\ncontrol','   ']) assert.equal((await start({...base,alt_text:alt})).status,400);
+ assert.equal((await start({name:'test.txt',mime:'text/plain',size:4,photo:false,request_key:crypto.randomUUID(),alt_text:'description'},moderator)).status,400);
+ const desc='A three-step diagram: input, processing, output';
+ const res=await start({...base,alt_text:desc});assert.equal(res.status,201,await res.clone().text());
+ const a=(await res.json()).attachment_id;
+ assert.equal(db.prepare('SELECT alt_text FROM blog_uploads WHERE id=?').get(a).alt_text,desc);
+ assert.equal((await start({...base,alt_text:desc})).status,200);
+ assert.equal((await start({...base,alt_text:'changed'})).status,409);
+ assert.deepEqual(await adapter.list(env,id,{visibility:'public'}),[]);
+ assert.deepEqual(await adapter.covers(env,[id]),[]);
+ assert.equal((await adapter.list(env,id,{visibility:'owner',actor:author}))[0].alt_text,desc);
+ assert.deepEqual(await adapter.list(env,id,{visibility:'owner',actor:{id:'another',role:'member'}}),[]);
 });

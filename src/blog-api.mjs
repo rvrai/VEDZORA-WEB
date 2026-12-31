@@ -15,6 +15,26 @@ export function retryAfterText(raw,now=Date.now()){
  return 'Try again in '+seconds+(seconds===1?' second.':' seconds.');
 }
 const messages={401:'Sign in first.',403:'Your account does not have access to this action.',404:'Not available.',409:'This has changed. Refresh and try again.',413:'This file is too large.',415:'That file type is not supported.',429:'Too many requests. Try again in a moment.'};
+export const articlePage=value=>/^[1-9]\d{0,5}$/.test(String(value??''))?Number(value):1;
+export function articleSnapshot(value){
+ if(typeof value!=='string'||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value))return null;
+ const time=Date.parse(value);
+ return Number.isFinite(time)&&new Date(time).toISOString().slice(0,19)+'Z'===value?value:null;
+}
+export function articlePageLinks(current,total){
+ if(!Number.isSafeInteger(current)||!Number.isSafeInteger(total)||current<1||current>total||total<1)return [];
+ if(total<=7)return Array.from({length:total},(_,i)=>i+1);
+ const numbers=[...new Set([1,total,...Array.from({length:5},(_,i)=>Math.max(2,Math.min(total-5,current-2))+i)])].sort((a,b)=>a-b);
+ return numbers.flatMap((number,i)=>i&&number-numbers[i-1]>1?[null,number]:[number]);
+}
+export function articlePageHref(href,number,before){
+ const url=new URL(href);
+ url.searchParams.set('page',String(articlePage(number)));
+ url.searchParams.delete('post');
+ if(articleSnapshot(before))url.searchParams.set('before',before);else url.searchParams.delete('before');
+ url.hash='';
+ return url.pathname+url.search;
+}
 export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
  let refreshFlight=null,sessionProbe=null,epoch=0,cycle=0,lastRefreshError=null;
  const errorFor=(response)=>{
@@ -69,8 +89,14 @@ export function createBlogApi(fetcher=globalThis.fetch?.bind(globalThis)) {
  return {
   session,
   moderation:(type)=>request('/moderation/'+queueName(type)),
+  beginBackfill:(post,data)=>request('/moderation/posts/'+id(post)+'/cover-backfill',{method:'POST',data}),
+  putBackfill:(post,attach,part)=>request('/moderation/posts/'+id(post)+'/cover-backfill/'+id(attach)+'/parts/0',{method:'PUT',part}),
+  finishBackfill:(post,attach)=>request('/moderation/posts/'+id(post)+'/cover-backfill/'+id(attach)+'/complete',{method:'POST'}),
+  approveBackfill:(post,attach)=>request('/moderation/posts/'+id(post)+'/cover-backfill/'+id(attach)+'/approve',{method:'POST'}),
   moderate:(type,item,status)=>request('/moderation/'+queueName(type)+'/'+id(item),{method:'PATCH',data:{status}}),
   posts:(c)=>request('/posts'+cursor(c)),
+  postsPage:(number,before)=>request('/posts?page='+articlePage(number)+(articleSnapshot(before)?'&before='+encodeURIComponent(before):'')),
+
   post:(s)=>request('/posts/'+slug(s)),
   comments:(post,c)=>request('/posts/'+id(post)+'/comments'+cursor(c)),
   vote:(post,value)=>request('/posts/'+id(post)+'/vote',{method:'PUT',data:{value}}),
@@ -108,10 +134,12 @@ export function uploadLimits(session) {
 }
 export const validUpload=(file,limits)=>Boolean(limits&&file?.size>0&&file.size<=limits.maxBytes&&limits.types.includes(file.type)&&
   limits.ext.some(ext=>file.name.toLowerCase().endsWith(ext)));
-export async function uploadAttachment(api,post,file,photo,onProgress=()=>{}) {
+export async function uploadAttachment(api,post,file,photo,onProgress=()=>{},altText=null) {
  const requestKey=globalThis.crypto?.randomUUID?.();
  if(!requestKey)throw new Error('Secure upload requests are not available in this browser.');
- const meta=await api.beginAttachment(post,{name:file.name,mime:file.type,size:file.size,photo:photo===true,request_key:requestKey});
+ const alt=typeof altText==='string'?altText.trim():null;
+ if(altText!=null&&(!photo||!alt||alt.length>300||/[\u0000-\u001f\u007f]/u.test(alt)))throw new BlogError(400,'Use a plain photo description of up to 300 characters.');
+ const meta=await api.beginAttachment(post,{name:file.name,mime:file.type,size:file.size,photo:photo===true,request_key:requestKey,...(alt?{alt_text:alt}:{})});
  const attachment=safeId(meta?.attachment_id), partSize=meta?.part_size, count=meta?.parts;
  if(!attachment||!Number.isSafeInteger(partSize)||partSize<1||partSize>5*1024*1024||
    !Number.isSafeInteger(count)||count!==Math.ceil(file.size/partSize)||count>125) throw new Error('Upload could not be started.');
@@ -121,4 +149,18 @@ export async function uploadAttachment(api,post,file,photo,onProgress=()=>{}) {
   onProgress(end,file.size);
  }
  return api.finishAttachment(post,attachment);
+}
+
+// Same compressor and exact single-part server contract; never auto-approve.
+export async function uploadCoverBackfill(api,post,file,description,onProgress=()=>{}) {
+ const alt=typeof description==='string'?description.trim():'';
+ if(!safeId(post)||file?.type!=='image/webp'||!/[.]webp$/i.test(file.name)||!Number.isSafeInteger(file.size)||file.size<1||file.size>5_000_000||!alt||alt.length>300||/[\u0000-\u001f\u007f]/u.test(alt))throw new BlogError(400,'Provide a valid compressed photo and description.');
+ const requestKey=globalThis.crypto?.randomUUID?.();
+ if(!requestKey)throw new Error('Secure upload requests are not available in this browser.');
+ const meta=await api.beginBackfill(post,{name:file.name,mime:file.type,size:file.size,photo:true,request_key:requestKey,alt_text:alt});
+ if(!safeId(meta?.attachment_id)||meta.parts!==1||meta.part_size!==5_000_000)throw new Error('Cover reservation could not be verified.');
+ await api.putBackfill(post,meta.attachment_id,file);onProgress();
+ const done=await api.finishBackfill(post,meta.attachment_id);
+ if(done?.attachment?.id!==meta.attachment_id||done.attachment.status!=='pending')throw new Error('Pending cover could not be verified.');
+ return done.attachment;
 }
