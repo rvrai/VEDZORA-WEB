@@ -1,6 +1,7 @@
 // Vedzora Blog API. Credentials are verified only by a configured trusted Service Binding.
 const prefix='/blog/api';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+const coverPath=/^\/cover-images\/([^/]+)$/;
 const slugPattern=/^[a-z0-9-]{1,100}$/;
 const emailPattern=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const bad=(status,message)=>{throw Object.assign(new Error(message),{status});};
@@ -61,11 +62,12 @@ async function throttle(binding,key){
  const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',enc.encode(key))), b=>b.toString(16).padStart(2,'0')).join('');
  if(!(await binding.limit({key:hash}))?.success)bad(429,'Too many requests. Try again shortly.');
 }
-async function throttleIp(req,env){
+async function throttleIp(req,env,coverOnly=false){
  const ip=req.headers.get('CF-Connecting-IP')?.toLowerCase()??'';
  // Supplied by Cloudflare on the public edge, not forwarded from caller data.
  if(!ip||ip.length>45||!/^[0-9a-f:.]+$/.test(ip))bad(503,'Rate limiting is unavailable.');
- await throttle(env.BLOG_API_IP_LIMITER,'blog-api:ip:'+ip);
+ if(coverOnly)await throttle(env.BLOG_COVER_IP_LIMITER,'blog-cover:ip:'+ip);
+ else await throttle(env.BLOG_API_IP_LIMITER,'blog-api:ip:'+ip);
 }
 const readOptionalIdentity=(req,env)=>identity(req,env,{readRate:true}).catch(e=>{if(e?.status===429)throw e;return null;});
 function authReady(env){return Boolean(env.BLOG_AUTH?.fetch&&env.BLOG_AUTH_ISSUER&&urlHttps(env.BLOG_AUTH_ISSUER)&&urlHttps(env.BLOG_SIGN_IN_URL));}
@@ -263,6 +265,11 @@ async function readRoute(req,env,ctx,attachments,path,url){
   const vote=actor?await get(env,'SELECT vote FROM blog_votes WHERE post_id=? AND voter_id=?',post.id,actor.id):null;
   return json({post:await addAttachments(attachments,env,{...post,viewer_vote:vote?.vote??0},actor,'public')});
  }
+ m=path.match(coverPath);
+ if(m){
+  if(!attachments?.handle)bad(404,'Attachment not found.');
+  return attachments.handle(req,env,ctx,{kind:'cover-download',attachmentId:requireId(m[1])});
+ }
  m=path.match(/^\/attachments\/([^/]+)$/);
  if(m){
   if(!attachments?.handle)bad(404,'Attachment not found.');
@@ -428,7 +435,9 @@ export async function serveBlog(req,env,ctx,{attachments}={}){
  try{
   const url=new URL(req.url),path=url.pathname.slice(prefix.length);
   if(env.BLOG_ENABLED!=='on'||!env.DB)bad(404,'Blog API is disabled.');
-  await throttleIp(req,env);
+  // Separate, bounded public-cover budget. Source downloads and mutations keep the existing one.
+  const coverOnly=req.method==='GET'&&uuid.test(path.match(coverPath)?.[1]??'');
+  await throttleIp(req,env,coverOnly);
   if(req.method==='OPTIONS'){
    if(!trustedOrigin(req,env))bad(403,'Invalid origin.');
    return finish(req,env,new Response(null,{status:204}));

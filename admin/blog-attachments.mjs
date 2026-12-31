@@ -172,11 +172,13 @@ async function moderate(req,env,p){
  }
  return json({status});
 }
-async function download(env,p,review=false){
+async function download(env,p,review=false,coverOnly=false){
  if(review&&p.actor?.role!=='admin')throw new UploadError(403,'Owner access required.');
  const query=review?
   `SELECT ${rowFields} FROM blog_uploads u WHERE u.id=? AND u.status IN ('pending','approved')`:
-  `SELECT ${rowFields} FROM blog_uploads u JOIN blog_posts p ON p.id=u.post_id WHERE u.id=? AND u.status='approved' AND p.status='published'`;
+  `SELECT ${rowFields} FROM blog_uploads u JOIN blog_posts p ON p.id=u.post_id WHERE u.id=? AND u.status='approved' AND p.status='published'${coverOnly?` AND u.photo=1 AND u.mime='image/webp' AND u.parts=1 AND u.byte_length BETWEEN 1 AND ${PHOTO_MAX}
+   AND NOT EXISTS (SELECT 1 FROM blog_uploads earlier WHERE earlier.post_id=u.post_id AND earlier.status='approved' AND earlier.photo=1 AND earlier.mime='image/webp'
+    AND (earlier.created_at<u.created_at OR (earlier.created_at=u.created_at AND earlier.id<u.id)))`:''}`;
  const row=await first(env,query,p.attachmentId);
  if(!row) throw new UploadError(404,'Attachment not found.');
  const plan=rowPlan(row),photo=!!row.photo;
@@ -235,6 +237,7 @@ export const blogAttachments={
    if(!files(env))throw new UploadError(503,'Attachments are disabled.');
    if(!['start','backfill-start'].includes(p.kind)&&!idOK(p.attachmentId))throw new UploadError(404,'Attachment not found.');
    if(p.kind==='download')return await download(env,p);
+   if(p.kind==='cover-download')return await download(env,p,false,true);
    if(p.kind==='review')return await download(env,p,true);
    if(!p.actor)throw new UploadError(401,'Sign in to upload.');
    if(p.kind==='moderate')return await moderate(req,env,p);

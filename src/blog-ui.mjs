@@ -35,7 +35,7 @@ function visual(cover,{hero=false,eager=false}={}){
   // Authored descriptions are separate from file names. Legacy photos have no
   // invented alt; the article heading and explicit missing-description label remain.
   // Never accept a URL from JSON; generate the existing same-origin media route.
-  const img=el('img','',{class:'blog-cover-image',src:'/blog/api/attachments/'+encodeURIComponent(approved),alt:authoredAlt(cover.alt_text),loading:eager?'eager':'lazy',decoding:'async',width:'800',height:'450'});
+  const img=el('img','',{class:'blog-cover-image',src:'/blog/api/cover-images/'+encodeURIComponent(approved),alt:authoredAlt(cover.alt_text),loading:eager?'eager':'lazy',decoding:'async',width:'800',height:'450'});
   placeholder.hidden=true;img.addEventListener('error',()=>{img.hidden=true;placeholder.hidden=false;},{once:true});
   frame.append(img);
  }
