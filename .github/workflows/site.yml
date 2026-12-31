@@ -37,7 +37,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --check build.mjs && node --check src/studio.js
-      - run: node --test admin/worker.test.mjs motion.test.mjs motion-v2.test.mjs service-finder.test.mjs pointer-motion.test.mjs blog-ui.test.mjs blog-format.test.mjs blog-photo.test.mjs admin/blog-api.test.mjs admin/blog-uploads.test.mjs admin/blog-attachments.test.mjs admin/blog-email-auth.test.mjs admin/site-owner.test.mjs
+      - run: node --test admin/worker.test.mjs motion.test.mjs motion-v2.test.mjs service-finder.test.mjs pointer-motion.test.mjs blog-ui.test.mjs blog-format.test.mjs blog-photo.test.mjs admin/blog-api.test.mjs admin/blog-uploads.test.mjs admin/blog-attachments.test.mjs admin/blog-cover-delivery.test.mjs admin/blog-email-auth.test.mjs admin/site-owner.test.mjs
       - name: Verify production owner cover and article layout
         if: github.ref == 'refs/heads/production'
         run: node --test blog-backfill-ui.test.mjs blog-pagination.test.mjs
@@ -188,6 +188,8 @@ jobs:
               before = f'namespace_id = "{n}"'
               assert s.count(before) == 1
               s = s.replace(before, f'namespace_id = "{n+200}"')
+          assert s.count('namespace_id = "879853183"') == 1
+          s = s.replace('namespace_id = "879853183"', 'namespace_id = "284447439"')
           assert 'name = "vedzora-web"' in s and 'database_name = "vedzora-community-production"' in s
           assert 'routes =' not in s and 'APPROVED_' not in s
           s += '\n[observability]\nenabled = false\n'
@@ -407,6 +409,8 @@ jobs:
           s = s.replace('vedzora-community-staging', 'vedzora-community-testing')
           for n in range(1002,1008):
               s = s.replace(f'namespace_id = "{n}"', f'namespace_id = "{n+100}"')
+          assert s.count('namespace_id = "879853183"') == 1
+          s = s.replace('namespace_id = "879853183"', 'namespace_id = "519241545"')
           for before, after in replacements.items():
               assert s.count(before) == 1, before
               s = s.replace(before, after)

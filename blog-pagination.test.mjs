@@ -177,7 +177,7 @@ test('actual public listing appends five batches of 71, no numbered controls, no
   assert.equal(out.list.children.length,15);assert.equal(out.sentinel.tagName,'div');assert.equal(out.retry.hidden,true);
   const first=out.list.children[0],second=out.list.children[1];
   assert.equal(first.children[0].getAttribute('class'),'blog-visual');assert.equal(first.children[1].tagName,'h2');
-  assert.equal(first.children[0].children[1].getAttribute('src'),'/blog/api/attachments/'+id(999));
+  assert.equal(first.children[0].children[1].getAttribute('src'),'/blog/api/cover-images/'+id(999));
   assert.equal(first.children[0].children[1].getAttribute('alt'),'Three boxes connected in order');
   assert.equal(first.children[0].children[1].getAttribute('loading'),'eager');
   assert.equal(second.children[0].children.length,1);assert.equal(second.children[0].children[0].textContent,'Article visual unavailable');
@@ -264,7 +264,7 @@ test('actual article hero route exposes approved authored alt and filename capti
   await import('./src/blog-ui.mjs?hero-fixture='+(++serial));await waitFor(()=>shell.children.length>=3);
   assert.equal(heading.textContent,'Fixture post');const hero=area.children[0];assert.equal(hero.tagName,'figure');assert.equal(area.children[1],heading);
   const [frame,caption]=hero.children,img=frame.children[1];
-  assert.equal(img.getAttribute('src'),'/blog/api/attachments/'+id(203));assert.equal(img.getAttribute('alt'),'Three boxes connected in order');
+  assert.equal(img.getAttribute('src'),'/blog/api/cover-images/'+id(203));assert.equal(img.getAttribute('alt'),'Three boxes connected in order');
   assert.equal(img.getAttribute('loading'),'eager');assert.match(caption.textContent,/diagram.webp.*Three boxes connected in order/);
   const attachments=article.children[0];assert.equal(attachments.children.length,1);
   assert.equal(attachments.children[0].children[0].getAttribute('src'),'/blog/api/attachments/'+id(204));
@@ -311,7 +311,7 @@ async function detailHeroFixture({ssr=false,approved=true}={}) {
   assert.ok(hero,'detail cover or placeholder is in header');
   assert.equal(area.children.indexOf(hero)+1,area.children.indexOf(heading),'visual precedes H1 in DOM, not only body');
   const frame=hero.children[0];
-  if(approved){assert.equal(frame.children[1].tagName,'img');assert.equal(frame.children[1].getAttribute('src'),'/blog/api/attachments/'+id(901));assert.equal(frame.children[1].getAttribute('alt'),'Circle and square illustration');}
+  if(approved){assert.equal(frame.children[1].tagName,'img');assert.equal(frame.children[1].getAttribute('src'),'/blog/api/cover-images/'+id(901));assert.equal(frame.children[1].getAttribute('alt'),'Circle and square illustration');}
   else {assert.equal(frame.children.length,1);assert.equal(frame.children[0].textContent,'Article visual unavailable');}
   const article=ssr?serverArticle:shell.children.find(x=>x.getAttribute('class')==='blog-post-body');
   assert.ok(article);assert.match(article.innerHTML,/Exact article body/);
