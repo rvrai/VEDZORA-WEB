@@ -298,22 +298,23 @@ jobs:
           Path('wrangler.community.staging.toml').write_text(s)
           PY
           python3 scripts/configure-site-owner.py wrangler.community.staging.toml staging "$STAGING_SITE_ADMIN_READY" "$STAGING_SCHEMA_VERSION"
-      - name: Upload staging app secret bindings
+      - name: Deploy staging Worker with required secrets atomically
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
           BLOG_FIREBASE_API_KEY: ${{ secrets.STAGING_FIREBASE_API_KEY }}
           BLOG_OWNER_EMAILS: ${{ secrets.STAGING_BLOG_OWNER_EMAILS }}
         run: |
-          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID"
-          test -n "$BLOG_FIREBASE_API_KEY" && test -n "$BLOG_OWNER_EMAILS"
-          node -e 'process.stdout.write(JSON.stringify({BLOG_FIREBASE_API_KEY:process.env.BLOG_FIREBASE_API_KEY,BLOG_OWNER_EMAILS:process.env.BLOG_OWNER_EMAILS}))' | npx --yes wrangler@4 secret bulk --config wrangler.community.staging.toml
-      - name: Deploy only the isolated staging Worker
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.STAGING_CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ vars.STAGING_CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy --config wrangler.community.staging.toml
+          test -n "$CLOUDFLARE_API_TOKEN"
+          test -n "$CLOUDFLARE_ACCOUNT_ID"
+          test -n "$BLOG_FIREBASE_API_KEY"
+          test -n "$BLOG_OWNER_EMAILS"
+          umask 077
+          secret_file="$(mktemp)"
+          trap 'rm -f "$secret_file"' EXIT
+          export STAGING_SECRET_FILE="$secret_file"
+          node -e 'require("node:fs").writeFileSync(process.env.STAGING_SECRET_FILE, JSON.stringify({BLOG_FIREBASE_API_KEY:process.env.BLOG_FIREBASE_API_KEY,BLOG_OWNER_EMAILS:process.env.BLOG_OWNER_EMAILS}),{mode:0o600})'
+          npx --yes wrangler@4.176.2 deploy --config wrangler.community.staging.toml --secrets-file "$secret_file"
       - name: Verify staging homepage and unauthenticated gate
         run: |
           page_file="$(mktemp)"
