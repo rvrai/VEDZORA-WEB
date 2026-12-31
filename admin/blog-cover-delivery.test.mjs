@@ -133,3 +133,18 @@ test('151 distinct covers remain bounded without consuming listing budget; new I
   assert.equal((await f.call('/posts?limit=1')).status,200);assert.equal(f.general.count(),12);
  }finally{f.db.close();}
 });
+
+test('cover keys isolate project origin and invalid config fails closed',async()=>{
+ const f=fixture();try{
+  const a=f.attach(1,f.post(1));
+  await verifyPhoto(await f.call('/cover-images/'+a));
+  const old=[...f.covers.calls.keys()][0];
+  await verifyPhoto(await f.call('/cover-images/'+a,{overrides:{BLOG_PUBLIC_ORIGIN:'https://another-approved-origin.example.test'}}));
+  const keys=[...f.covers.calls.keys()];
+  assert.equal(keys.length,2);assert.notEqual(keys[1],old);
+  const before=f.counts();
+  assert.equal((await f.call('/cover-images/'+a,{overrides:{BLOG_PUBLIC_ORIGIN:'http://localhost:3001'}})).status,503);
+  assert.deepEqual(f.counts(),before);
+  assert.equal(f.general.count(),0);
+ }finally{f.db.close();}
+});

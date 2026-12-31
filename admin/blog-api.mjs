@@ -66,7 +66,12 @@ async function throttleIp(req,env,coverOnly=false){
  const ip=req.headers.get('CF-Connecting-IP')?.toLowerCase()??'';
  // Supplied by Cloudflare on the public edge, not forwarded from caller data.
  if(!ip||ip.length>45||!/^[0-9a-f:.]+$/.test(ip))bad(503,'Rate limiting is unavailable.');
- if(coverOnly)await throttle(env.BLOG_COVER_IP_LIMITER,'blog-cover:ip:'+ip);
+ if(coverOnly){
+  // Stable project + configured public origin separates counters even if another binding shares a namespace.
+  const origin=safeOrigin(env.BLOG_PUBLIC_ORIGIN);
+  if(!origin)bad(503,'Rate limiting is unavailable.');
+  await throttle(env.BLOG_COVER_IP_LIMITER,'rvrai/VEDZORA-WEB:blog-cover:v1:'+origin+':ip:'+ip);
+ }
  else await throttle(env.BLOG_API_IP_LIMITER,'blog-api:ip:'+ip);
 }
 const readOptionalIdentity=(req,env)=>identity(req,env,{readRate:true}).catch(e=>{if(e?.status===429)throw e;return null;});
