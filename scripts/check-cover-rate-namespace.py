@@ -10,6 +10,7 @@ import sys
 import tomllib
 from urllib.parse import quote
 from urllib.request import Request, HTTPRedirectHandler, build_opener
+from urllib.error import HTTPError, URLError
 
 class Incomplete(Exception):
     pass
@@ -21,24 +22,30 @@ class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise Incomplete("redirect rejected")
 
-def require(condition):
+def require(condition, label="schema"):
     if not condition:
-        raise Incomplete("unexpected metadata")
+        raise Incomplete(label)
 
 def api_reader(account, token):
-    require(isinstance(account,str) and re.fullmatch(r'[0-9a-f]{32}',account))
-    require(isinstance(token,str) and bool(token) and '\n' not in token and '\r' not in token)
+    require(isinstance(account,str) and re.fullmatch(r'[0-9a-f]{32}',account),'configured-account-id')
+    require(isinstance(token,str) and bool(token) and '\n' not in token and '\r' not in token,'configured-token')
     prefix='https://api.cloudflare.com/client/v4/accounts/'+account
     opener=build_opener(NoRedirect())
     def get(path):
         require(path.startswith('/workers/') and '://' not in path)
         req=Request(prefix+path,headers={'Authorization':'Bearer '+token,'Accept':'application/json'},method='GET')
-        with opener.open(req,timeout=10) as resp:
-            require(resp.status==200)
-            buf=resp.read(5_000_001)
-            require(len(buf)<=5_000_000)
+        phase='worker-list' if path.startswith('/workers/workers?') else 'deployments' if path.endswith('/deployments') else 'version-metadata'
+        try:
+            with opener.open(req,timeout=10) as resp:
+                require(resp.status==200,phase+'-http-status')
+                buf=resp.read(5_000_001)
+                require(len(buf)<=5_000_000,phase+'-response-size')
+        except HTTPError as e:
+            raise Incomplete(phase+'-http-'+str(e.code)) from None
+        except (URLError,TimeoutError):
+            raise Incomplete(phase+'-connection') from None
         dec=json.loads(buf)
-        require(isinstance(dec,dict) and dec.get('success') is True and not dec.get('errors'))
+        require(isinstance(dec,dict) and dec.get('success') is True and not dec.get('errors'),phase+'-api-result')
         return dec
     return get
 
@@ -48,9 +55,9 @@ def scan(get, target, ns, limit, period):
         require(page<=20)
         rep=get('/workers/workers?page='+str(page)+'&per_page=100')
         items=rep.get('result'); info=rep.get('result_info')
-        require(isinstance(items,list) and isinstance(info,dict))
+        require(isinstance(items,list) and isinstance(info,dict),'worker-list-schema')
         count,tp,tc=info.get('count'),info.get('total_pages'),info.get('total_count')
-        require(type(count) is int and type(tp) is int and type(tc) is int and info.get('page')==page)
+        require(type(count) is int and type(tp) is int and type(tc) is int and info.get('page')==page,'worker-list-pagination')
         require(count==len(items) and 1<=tp<=20 and tc>=count)
         if pages is None: pages=tp; total=tc
         require(tp==pages and tc==total)
@@ -62,13 +69,13 @@ def scan(get, target, ns, limit, period):
             workers[wid]=row;seen_names.add(name)
         if page==pages: break
         page+=1
-    require(len(workers)==total and target in seen_names)
+    require(len(workers)==total and target in seen_names,'worker-list-incomplete-or-target-missing')
     checked=0
     for wid,row in workers.items():
         name=row['name']
         rep=get('/workers/scripts/'+quote(name,safe='')+'/deployments')
         dep=rep.get('result',{}).get('deployments')
-        require(isinstance(dep,list))
+        require(isinstance(dep,list),'deployment-schema')
         vv=set()
         if dep:
             first=dep[0]
@@ -91,7 +98,7 @@ def scan(get, target, ns, limit, period):
             versions.append(detail)
         for detail in versions:
             bindings=detail.get('bindings')
-            require(isinstance(bindings,list))
+            require(isinstance(bindings,list),'version-binding-schema')
             checked+=1
             for binding in bindings:
                 require(isinstance(binding,dict) and isinstance(binding.get('type'),str))
@@ -118,6 +125,11 @@ def main():
         print(f'COVER_NAMESPACE_POINT_IN_TIME_PASS workers={workers} versions={versions} namespace=1008')
     except Collision:
         print('COVER_NAMESPACE_COLLISION namespace=1008; deployment held')
+        return 1
+    except Incomplete as e:
+        # Only local, fixed-schema labels/HTTP status codes. No remote error text.
+        label=str(e); label=label if re.fullmatch(r'[a-z0-9-]{1,80}',label) else 'schema'
+        print('COVER_NAMESPACE_CHECK_INCOMPLETE namespace=1008 reason='+label+'; deployment held')
         return 1
     except Exception:
         # Do not print response data, account metadata, credentials or exception details.
